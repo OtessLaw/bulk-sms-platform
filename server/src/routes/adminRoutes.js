@@ -17,6 +17,8 @@ const {
   deleteCoupon,
   getContactSettings,
   saveContactSettings,
+  getOtpSetting,
+  setOtpSetting,
 } = require('../controllers/adminController');
 const { protect } = require('../middleware/authMiddleware');
 const { authorize } = require('../middleware/rbacMiddleware');
@@ -45,5 +47,7 @@ router.post('/coupons', createCoupon);
 router.delete('/coupons/:id', deleteCoupon);
 router.get('/contact-settings', getContactSettings);
 router.post('/contact-settings', saveContactSettings);
+router.get('/otp-setting', getOtpSetting);
+router.post('/otp-setting', setOtpSetting);
 
 module.exports = router;

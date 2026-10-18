@@ -1,10 +1,12 @@
 import React, { useState, useEffect } from 'react';
 import API from '../../services/api';
 import toast from 'react-hot-toast';
-import { Sliders, Power, Ticket, Plus, Trash2, CheckCircle2, Phone, Mail, Instagram, Facebook, Twitter, MapPin, MessageCircle, Save } from 'lucide-react';
+import { Sliders, Power, Ticket, Plus, Trash2, CheckCircle2, Phone, Mail, Instagram, Facebook, Twitter, MapPin, MessageCircle, Save, ShieldCheck, Sparkles } from 'lucide-react';
 
 export default function AdminSystemSettings() {
   const [maintenance, setMaintenance] = useState(false);
+  const [otpMethod, setOtpMethod] = useState('EMAIL');
+  const [savingOtp, setSavingOtp] = useState(false);
   const [coupons, setCoupons] = useState([]);
   const [newCoupon, setNewCoupon] = useState({ code: '', bonusUnits: 100, maxUses: 50 });
   const [loadingCoupon, setLoadingCoupon] = useState(false);
@@ -23,7 +25,35 @@ export default function AdminSystemSettings() {
   useEffect(() => {
     fetchCoupons();
     fetchContactSettings();
+    fetchOtpSetting();
   }, []);
+
+  const fetchOtpSetting = async () => {
+    try {
+      const res = await API.get('/admin/otp-setting');
+      if (res.data.success) {
+        setOtpMethod(res.data.data.method || 'EMAIL');
+      }
+    } catch (err) {
+      console.error('Failed to load OTP setting', err);
+    }
+  };
+
+  const handleUpdateOtpMethod = async (newMethod) => {
+    if (savingOtp || newMethod === otpMethod) return;
+    setSavingOtp(true);
+    try {
+      const res = await API.post('/admin/otp-setting', { method: newMethod });
+      if (res.data.success) {
+        setOtpMethod(res.data.data.method);
+        toast.success(res.data.message);
+      }
+    } catch (err) {
+      toast.error('Failed to update OTP delivery mode');
+    } finally {
+      setSavingOtp(false);
+    }
+  };
 
   const fetchContactSettings = async () => {
     try {
@@ -141,7 +171,95 @@ export default function AdminSystemSettings() {
         </div>
       </div>
 
-      {/* 2. Official Support Channels & Social Media Handles */}
+      {/* 2. Account Verification OTP Delivery Channel Toggle */}
+      <div className="bg-[#2A3038]/70 backdrop-blur-md border border-[rgba(212,175,106,0.2)] rounded-3xl p-6 shadow-2xl space-y-4">
+        <div>
+          <div className="flex items-center justify-between">
+            <h3 className="text-sm font-bold text-white flex items-center gap-2">
+              <ShieldCheck className="w-4 h-4 text-[#D4AF6A]" /> User Sign-Up OTP Delivery Channel
+            </h3>
+            <span className="text-[11px] font-semibold text-[#D4AF6A] bg-[#D4AF6A]/10 border border-[#D4AF6A]/20 px-2.5 py-0.5 rounded-full">
+              Live Setting
+            </span>
+          </div>
+          <p className="text-xs text-[#AEB4BC] mt-1">
+            Choose how new users receive their 6-digit verification code upon sign up. Switch to Email OTP to prevent spending SMS credits on registration codes.
+          </p>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-1">
+          {/* Email OTP Option */}
+          <button
+            type="button"
+            disabled={savingOtp}
+            onClick={() => handleUpdateOtpMethod('EMAIL')}
+            className={`p-4 rounded-2xl border text-left transition-all relative cursor-pointer ${
+              otpMethod === 'EMAIL'
+                ? 'bg-[#D4AF6A]/15 border-[#D4AF6A] shadow-[0_0_20px_rgba(212,175,106,0.2)]'
+                : 'bg-[#1E232B] border-[rgba(212,175,106,0.15)] hover:border-[#D4AF6A]/50 text-[#AEB4BC]'
+            }`}
+          >
+            <div className="flex items-center justify-between mb-2">
+              <div className={`w-8 h-8 rounded-xl flex items-center justify-center ${otpMethod === 'EMAIL' ? 'bg-[#D4AF6A] text-black' : 'bg-[#2A3038] text-[#D4AF6A]'}`}>
+                <Mail className="w-4 h-4" />
+              </div>
+              {otpMethod === 'EMAIL' && <CheckCircle2 className="w-4 h-4 text-[#D4AF6A]" />}
+            </div>
+            <div className="text-xs font-bold text-white mb-0.5">Email OTP Only</div>
+            <p className="text-[10px] text-[#AEB4BC] leading-relaxed">
+              Sends code to user email via Brevo. Zero SMS gateway charges (Recommended).
+            </p>
+          </button>
+
+          {/* SMS OTP Option */}
+          <button
+            type="button"
+            disabled={savingOtp}
+            onClick={() => handleUpdateOtpMethod('SMS')}
+            className={`p-4 rounded-2xl border text-left transition-all relative cursor-pointer ${
+              otpMethod === 'SMS'
+                ? 'bg-[#D4AF6A]/15 border-[#D4AF6A] shadow-[0_0_20px_rgba(212,175,106,0.2)]'
+                : 'bg-[#1E232B] border-[rgba(212,175,106,0.15)] hover:border-[#D4AF6A]/50 text-[#AEB4BC]'
+            }`}
+          >
+            <div className="flex items-center justify-between mb-2">
+              <div className={`w-8 h-8 rounded-xl flex items-center justify-center ${otpMethod === 'SMS' ? 'bg-[#D4AF6A] text-black' : 'bg-[#2A3038] text-[#D4AF6A]'}`}>
+                <Phone className="w-4 h-4" />
+              </div>
+              {otpMethod === 'SMS' && <CheckCircle2 className="w-4 h-4 text-[#D4AF6A]" />}
+            </div>
+            <div className="text-xs font-bold text-white mb-0.5">SMS OTP Only</div>
+            <p className="text-[10px] text-[#AEB4BC] leading-relaxed">
+              Sends code straight to user mobile number via SMS gateway.
+            </p>
+          </button>
+
+          {/* Both Option */}
+          <button
+            type="button"
+            disabled={savingOtp}
+            onClick={() => handleUpdateOtpMethod('BOTH')}
+            className={`p-4 rounded-2xl border text-left transition-all relative cursor-pointer ${
+              otpMethod === 'BOTH'
+                ? 'bg-[#D4AF6A]/15 border-[#D4AF6A] shadow-[0_0_20px_rgba(212,175,106,0.2)]'
+                : 'bg-[#1E232B] border-[rgba(212,175,106,0.15)] hover:border-[#D4AF6A]/50 text-[#AEB4BC]'
+            }`}
+          >
+            <div className="flex items-center justify-between mb-2">
+              <div className={`w-8 h-8 rounded-xl flex items-center justify-center ${otpMethod === 'BOTH' ? 'bg-[#D4AF6A] text-black' : 'bg-[#2A3038] text-[#D4AF6A]'}`}>
+                <Sparkles className="w-4 h-4" />
+              </div>
+              {otpMethod === 'BOTH' && <CheckCircle2 className="w-4 h-4 text-[#D4AF6A]" />}
+            </div>
+            <div className="text-xs font-bold text-white mb-0.5">Both Email & SMS</div>
+            <p className="text-[10px] text-[#AEB4BC] leading-relaxed">
+              Dispatches verification code to both email and phone simultaneously.
+            </p>
+          </button>
+        </div>
+      </div>
+
+      {/* 3. Official Support Channels & Social Media Handles */}
       <div className="bg-[#2A3038]/70 backdrop-blur-md border border-[rgba(212,175,106,0.2)] rounded-3xl p-6 shadow-2xl space-y-4">
         <div>
           <h3 className="text-sm font-bold text-white flex items-center gap-2">

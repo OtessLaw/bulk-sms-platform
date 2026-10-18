@@ -21,8 +21,9 @@ export default function Register() {
 
     try {
       const res = await register(formData);
-      toast.success('Account created! Check your email or phone for your 6-digit code.');
-      navigate(`/verify-email?email=${encodeURIComponent(formData.email)}`);
+      const otpMethod = res?.data?.otpMethod || 'EMAIL';
+      toast.success(res?.message || 'Account created! Please verify your 6-digit code.');
+      navigate(`/verify-email?email=${encodeURIComponent(formData.email)}&channel=${otpMethod}`);
     } catch (err) {
       if (err.message === 'Network Error' || !err.response) {
         toast.error('Connecting to FasReach server... Please wait a few seconds while the server wakes up and try again.');

@@ -1,13 +1,15 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate, useSearchParams, Link } from 'react-router-dom';
 import toast from 'react-hot-toast';
-import { Mail, ShieldCheck, ArrowLeft, RefreshCw, CheckCircle2, Lock, Sparkles } from 'lucide-react';
+import { Mail, Phone, ShieldCheck, ArrowLeft, RefreshCw, CheckCircle2, Lock, Sparkles } from 'lucide-react';
 import API from '../../services/api';
 import { useAuth } from '../../context/AuthContext';
 
 export default function VerifyEmail() {
   const [searchParams] = useSearchParams();
   const email = searchParams.get('email') || '';
+  const initialChannel = (searchParams.get('channel') || '').toUpperCase();
+  const [channel, setChannel] = useState(initialChannel || 'EMAIL');
   const [code, setCode] = useState(['', '', '', '', '', '']);
   const [loading, setLoading] = useState(false);
   const [verifiedSuccess, setVerifiedSuccess] = useState(false);
@@ -16,6 +18,19 @@ export default function VerifyEmail() {
   const navigate = useNavigate();
   const inputRefs = useRef([]);
   const { checkAuth } = useAuth();
+
+  // Fetch active OTP delivery method from backend if not provided in URL
+  useEffect(() => {
+    if (!initialChannel) {
+      API.get('/auth/otp-method')
+        .then((res) => {
+          if (res.data?.data?.method) {
+            setChannel(res.data.data.method);
+          }
+        })
+        .catch(() => {});
+    }
+  }, [initialChannel]);
 
   // Resend Countdown Timer
   useEffect(() => {
@@ -136,8 +151,8 @@ export default function VerifyEmail() {
   const handleResend = async () => {
     try {
       setResendDisabled(true);
-      await API.post('/auth/resend-verification', { email });
-      toast.success('Verification code resent to your email & phone!');
+      const res = await API.post('/auth/resend-verification', { email });
+      toast.success(res.data?.message || 'Verification code resent successfully!');
     } catch (err) {
       toast.error(err.response?.data?.message || 'Failed to resend code.');
       setResendDisabled(false);
@@ -194,7 +209,13 @@ export default function VerifyEmail() {
         <div className="text-center space-y-2">
           <img src="/logo.jpg" alt="FasReach Logo" className="w-14 h-14 sm:w-16 sm:h-16 rounded-2xl mx-auto object-cover border-2 border-[#D4AF6A]/50 shadow-2xl" />
           <h1 className="text-2xl font-extrabold text-white tracking-wider">Verify Your Account</h1>
-          <p className="text-xs text-[#AEB4BC]">We sent a 6-digit security code to your email & SMS</p>
+          <p className="text-xs text-[#AEB4BC]">
+            {channel === 'EMAIL'
+              ? 'We sent a 6-digit security code to your email address'
+              : channel === 'SMS'
+              ? 'We sent a 6-digit security code via SMS to your phone'
+              : 'We sent a 6-digit security code to your email & SMS'}
+          </p>
           {email && (
             <div className="inline-flex items-center justify-center space-x-2 bg-[#1E232B]/80 px-3 py-1 rounded-full border border-[rgba(212,175,106,0.15)] mt-1">
               <Mail className="w-3.5 h-3.5 text-[#D4AF6A]" />

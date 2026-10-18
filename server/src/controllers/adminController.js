@@ -435,3 +435,68 @@ exports.saveContactSettings = async (req, res, next) => {
     next(error);
   }
 };
+
+// @desc    Get Account Verification OTP Setting (EMAIL, SMS, or BOTH)
+// @route   GET /api/admin/otp-setting
+exports.getOtpSetting = async (req, res, next) => {
+  try {
+    let setting = await SystemSetting.findOne({ key: 'OTP_DELIVERY_METHOD' });
+    if (!setting) {
+      setting = await SystemSetting.create({
+        key: 'OTP_DELIVERY_METHOD',
+        value: 'EMAIL',
+        description: 'Account verification OTP delivery channel (EMAIL, SMS, or BOTH)',
+      });
+    }
+    res.status(200).json({
+      success: true,
+      data: { method: setting.value },
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+// @desc    Set Account Verification OTP Setting (EMAIL, SMS, or BOTH)
+// @route   POST /api/admin/otp-setting
+exports.setOtpSetting = async (req, res, next) => {
+  try {
+    const { method } = req.body;
+    const validMethods = ['EMAIL', 'SMS', 'BOTH'];
+    if (!validMethods.includes(method)) {
+      return res.status(400).json({
+        success: false,
+        message: `Invalid method. Must be one of: ${validMethods.join(', ')}`,
+      });
+    }
+
+    const setting = await SystemSetting.findOneAndUpdate(
+      { key: 'OTP_DELIVERY_METHOD' },
+      {
+        value: method,
+        description: 'Account verification OTP delivery channel (EMAIL, SMS, or BOTH)',
+      },
+      { new: true, upsert: true }
+    );
+
+    await AuditLog.create({
+      userId: req.user._id,
+      action: 'UPDATE_OTP_SETTING',
+      details: `Admin changed OTP delivery method to '${method}'`,
+    });
+
+    const channelDescriptions = {
+      EMAIL: 'Email OTP Only (Zero SMS cost)',
+      SMS: 'SMS OTP Only (Direct to phone)',
+      BOTH: 'Both Email & SMS OTP',
+    };
+
+    res.status(200).json({
+      success: true,
+      message: `OTP verification delivery changed to ${channelDescriptions[method] || method}`,
+      data: { method: setting.value },
+    });
+  } catch (error) {
+    next(error);
+  }
+};

@@ -52,23 +52,39 @@ exports.register = async (req, res, next) => {
     user.emailVerificationExpires = new Date(Date.now() + 15 * 60 * 1000); // 15 mins
     await user.save();
 
+    // Check system setting for OTP delivery channel ('EMAIL', 'SMS', or 'BOTH')
+    const SystemSetting = require('../models/SystemSetting');
+    let otpSettingDoc = null;
     try {
-      await emailService.sendVerificationEmail(user.email, user.name, verificationCode);
-    } catch(err) {
-      console.error('Failed to send verification email:', err);
+      otpSettingDoc = await SystemSetting.findOne({ key: 'OTP_DELIVERY_METHOD' });
+    } catch (e) {
+      // Fallback if DB lookup fails
+    }
+    const otpMethod = otpSettingDoc?.value || 'EMAIL'; // Default to EMAIL (saves SMS costs)
+
+    // 1. Deliver via Email if EMAIL or BOTH
+    if (otpMethod === 'EMAIL' || otpMethod === 'BOTH') {
+      try {
+        await emailService.sendVerificationEmail(user.email, user.name, verificationCode);
+      } catch(err) {
+        console.error('Failed to send verification email:', err);
+      }
     }
 
-    try {
-      if (user.phone) {
-        const multiSmsService = require('../services/multiSmsService');
-        await multiSmsService.sendMultiSms({
-          senderId: 'FASREACH',
-          recipientPhone: user.phone,
-          content: `Your FasReach verification code is ${verificationCode}. Valid for 15 minutes.`,
-        });
+    // 2. Deliver via SMS if SMS or BOTH
+    if (otpMethod === 'SMS' || otpMethod === 'BOTH') {
+      try {
+        if (user.phone) {
+          const multiSmsService = require('../services/multiSmsService');
+          await multiSmsService.sendMultiSms({
+            senderId: 'FASREACH',
+            recipientPhone: user.phone,
+            content: `Your FasReach verification code is ${verificationCode}. Valid for 15 minutes.`,
+          });
+        }
+      } catch (smsErr) {
+        console.error('Failed to send verification SMS:', smsErr);
       }
-    } catch (smsErr) {
-      console.error('Failed to send verification SMS:', smsErr);
     }
 
     // Create Initial Wallet with 10 free SMS units
@@ -86,13 +102,21 @@ exports.register = async (req, res, next) => {
       details: `New account registered for ${user.email}`,
     });
 
+    let regMessage = 'Registration successful. Verification code sent to your email.';
+    if (otpMethod === 'SMS') {
+      regMessage = 'Registration successful. Verification code sent to your phone via SMS.';
+    } else if (otpMethod === 'BOTH') {
+      regMessage = 'Registration successful. Verification code sent to your email and phone.';
+    }
+
     res.status(201).json({
       success: true,
-      message: 'Registration successful. Verification email sent.',
+      message: regMessage,
       data: {
         token,
         user: { id: user._id, name: user.name, email: user.email, role: user.role, isEmailVerified: user.isEmailVerified },
         wallet,
+        otpMethod,
       },
     });
   } catch (error) {
@@ -270,26 +294,49 @@ exports.resendVerificationCode = async (req, res, next) => {
     user.emailVerificationExpires = new Date(Date.now() + 15 * 60 * 1000);
     await user.save();
 
+    // Check system setting for OTP delivery channel ('EMAIL', 'SMS', or 'BOTH')
+    const SystemSetting = require('../models/SystemSetting');
+    let otpSettingDoc = null;
     try {
-      await emailService.sendVerificationEmail(user.email, user.name, verificationCode);
-    } catch(err) {
-      console.error('Failed to resend verification email:', err);
+      otpSettingDoc = await SystemSetting.findOne({ key: 'OTP_DELIVERY_METHOD' });
+    } catch (e) {
+      // Fallback if DB lookup fails
     }
+    const otpMethod = otpSettingDoc?.value || 'EMAIL';
 
-    try {
-      if (user.phone) {
-        const multiSmsService = require('../services/multiSmsService');
-        await multiSmsService.sendMultiSms({
-          senderId: 'FASREACH',
-          recipientPhone: user.phone,
-          content: `Your new FasReach verification code is ${verificationCode}. Valid for 15 minutes.`,
-        });
+    // 1. Deliver via Email if EMAIL or BOTH
+    if (otpMethod === 'EMAIL' || otpMethod === 'BOTH') {
+      try {
+        await emailService.sendVerificationEmail(user.email, user.name, verificationCode);
+      } catch(err) {
+        console.error('Failed to resend verification email:', err);
       }
-    } catch (smsErr) {
-      console.error('Failed to resend verification SMS:', smsErr);
     }
 
-    res.status(200).json({ success: true, message: 'Verification code sent to your email and phone number!' });
+    // 2. Deliver via SMS if SMS or BOTH
+    if (otpMethod === 'SMS' || otpMethod === 'BOTH') {
+      try {
+        if (user.phone) {
+          const multiSmsService = require('../services/multiSmsService');
+          await multiSmsService.sendMultiSms({
+            senderId: 'FASREACH',
+            recipientPhone: user.phone,
+            content: `Your new FasReach verification code is ${verificationCode}. Valid for 15 minutes.`,
+          });
+        }
+      } catch (smsErr) {
+        console.error('Failed to resend verification SMS:', smsErr);
+      }
+    }
+
+    let resendMessage = 'Verification code sent to your email!';
+    if (otpMethod === 'SMS') {
+      resendMessage = 'Verification code sent to your phone via SMS!';
+    } else if (otpMethod === 'BOTH') {
+      resendMessage = 'Verification code sent to your email and phone number!';
+    }
+
+    res.status(200).json({ success: true, message: resendMessage, data: { otpMethod } });
   } catch (error) {
     next(error);
   }
@@ -349,5 +396,29 @@ exports.resetPassword = async (req, res, next) => {
     res.status(200).json({ success: true, message: 'Password has been successfully reset' });
   } catch (error) {
     next(error);
+  }
+};
+
+// @desc    Get current public OTP verification method
+// @route   GET /api/auth/otp-method
+exports.getPublicOtpMethod = async (req, res, next) => {
+  try {
+    const SystemSetting = require('../models/SystemSetting');
+    let setting = null;
+    try {
+      setting = await SystemSetting.findOne({ key: 'OTP_DELIVERY_METHOD' });
+    } catch (e) {
+      // Fallback
+    }
+    const method = setting?.value || 'EMAIL';
+    res.status(200).json({
+      success: true,
+      data: { method },
+    });
+  } catch (error) {
+    res.status(200).json({
+      success: true,
+      data: { method: 'EMAIL' },
+    });
   }
 };
