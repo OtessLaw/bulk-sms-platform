@@ -50,8 +50,18 @@ exports.initializePayment = async ({ email, amount, reference, callbackUrl, meta
 exports.verifyPayment = async (reference) => {
   const PAYSTACK_SECRET = await getPaystackSecretKey();
 
-  if (!PAYSTACK_SECRET || PAYSTACK_SECRET.startsWith('sk_test_mock')) {
-    console.log(`[Paystack Mock] Verifying payment ref: ${reference}`);
+  const isMockKey = !PAYSTACK_SECRET || PAYSTACK_SECRET.startsWith('sk_test_mock') || PAYSTACK_SECRET === 'sk_test_paystack_fasreach_demo_key';
+
+  if (isMockKey) {
+    if (process.env.NODE_ENV === 'production') {
+      console.error('[Paystack Security Alert] Real Paystack Secret Key is NOT configured in production! Refusing to auto-verify payment.');
+      return {
+        status: false,
+        message: 'Live Paystack API key is not configured on the platform. Please contact administration.',
+      };
+    }
+
+    console.log(`[Paystack Mock Notice] Running in non-production mode with test key for ref: ${reference}`);
     return {
       status: true,
       data: {

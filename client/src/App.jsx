@@ -38,6 +38,7 @@ import AdminStaff from './pages/admin/AdminStaff';
 import AdminSystemSettings from './pages/admin/AdminSystemSettings';
 import AdminAuditLogs from './pages/admin/AdminAuditLogs';
 import AdminAiManagement from './pages/admin/AdminAiManagement';
+import AdminGatewaySwitch from './pages/admin/AdminGatewaySwitch';
 
 // Scroll To Top on Route Change Component
 function ScrollToTop() {
@@ -302,6 +303,14 @@ export default function App() {
             element={
               <ProtectedRoute requireAdmin={true}>
                 <AdminStaff />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/admin/gateways"
+            element={
+              <ProtectedRoute requireAdmin={true}>
+                <AdminGatewaySwitch />
               </ProtectedRoute>
             }
           />

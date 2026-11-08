@@ -83,6 +83,10 @@ exports.verifyFunding = async (req, res, next) => {
       return res.status(404).json({ success: false, message: 'Transaction reference not found' });
     }
 
+    if (String(transaction.userId) !== String(userId)) {
+      return res.status(403).json({ success: false, message: 'Unauthorized transaction verification attempt' });
+    }
+
     if (transaction.status === 'Successful') {
       const wallet = await Wallet.findOne({ userId });
       return res.status(200).json({ success: true, message: 'Transaction already verified', data: { wallet } });
@@ -90,7 +94,21 @@ exports.verifyFunding = async (req, res, next) => {
 
     const paystackRes = await PaystackService.verifyPayment(reference);
 
-    if (paystackRes.status && (paystackRes.data?.status === 'success' || paystackRes.status === true)) {
+    // Validate Paystack status is strictly success
+    const isSuccess = paystackRes && paystackRes.status === true && paystackRes.data?.status === 'success';
+
+    if (isSuccess) {
+      // Validate amount paid (Paystack amounts are in pesewas/kobo -> divide by 100)
+      if (paystackRes.data?.amount) {
+        const verifiedAmount = Number(paystackRes.data.amount) / 100;
+        if (Math.abs(verifiedAmount - transaction.amount) > 0.01) {
+          console.warn(`[Payment Tamper Notice] Expected GHS ${transaction.amount}, Paystack verified GHS ${verifiedAmount}`);
+          transaction.status = 'Failed';
+          await transaction.save();
+          return res.status(400).json({ success: false, message: 'Payment verification failed: Amount mismatch' });
+        }
+      }
+
       transaction.status = 'Successful';
       await transaction.save();
 
@@ -107,7 +125,7 @@ exports.verifyFunding = async (req, res, next) => {
     } else {
       transaction.status = 'Failed';
       await transaction.save();
-      return res.status(400).json({ success: false, message: 'Payment verification failed' });
+      return res.status(400).json({ success: false, message: paystackRes?.message || 'Payment verification failed' });
     }
   } catch (error) {
     next(error);

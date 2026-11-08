@@ -18,6 +18,7 @@ import {
   ShieldAlert,
   Bot,
   Sparkles,
+  Cpu,
   X,
 } from 'lucide-react';
 
@@ -61,6 +62,7 @@ export default function Sidebar({ mobileOpen, onCloseMobile }) {
     { name: 'Sender ID Queue', path: '/admin/sender-ids', icon: ShieldCheck },
     { name: 'AI Support RAG Engine', path: '/admin/ai-management', icon: Bot },
     { name: 'Staff Roles (RBAC)', path: '/admin/staff', icon: UserCheck },
+    { name: 'Gateways & API Keys', path: '/admin/gateways', icon: Cpu },
     { name: 'System Settings', path: '/admin/settings', icon: Settings },
     { name: 'Security Audit Logs', path: '/admin/audit-logs', icon: ShieldAlert },
   ];
