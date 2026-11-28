@@ -1,519 +1,1055 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { Link } from 'react-router-dom';
 import API from '../services/api';
-import {
-  Send,
-  Zap,
-  ShieldCheck,
-  Smartphone,
-  Users,
-  Code2,
-  Sparkles,
-  CheckCircle2,
-  CreditCard,
-  ArrowRight,
-  Calculator,
-  ChevronRight,
-  Clock,
-  MessageCircle,
-  Mail,
-  Phone,
-  Instagram,
-  Facebook,
-  Twitter,
-  Globe,
-  TrendingUp,
-  Award,
-  Radio,
-  Check,
-} from 'lucide-react';
 
 export default function LandingPage() {
-  const [calculatorUnits, setCalculatorUnits] = useState(2500);
-  const costPerSms = 0.04;
-  const estimatedCost = (calculatorUnits * costPerSms).toFixed(2);
-  const [openFaq, setOpenFaq] = useState(0);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [openFaq, setOpenFaq] = useState(null);
 
-  // Interactive Live SMS Simulator state
-  const [simText, setSimText] = useState('Flash Sale! Get 20% off all orders today with code FASREACH20.');
-  const [simSender, setSimSender] = useState('FASREACH');
-  const [simSending, setSimSending] = useState(false);
-  const [simSentSuccess, setSimSentSuccess] = useState(false);
+  // Live platform SMS rate from system settings (default to 0.04)
+  const [smsRate, setSmsRate] = useState(0.04);
 
-  const [contactInfo, setContactInfo] = useState({
-    phone: '+233 24 111 2233',
-    whatsapp: '+233 24 111 2233',
-    email: 'support@fasreach.com',
-    instagram: 'https://instagram.com/fasreach',
-    facebook: 'https://facebook.com/fasreach',
-    twitter: 'https://x.com/fasreach',
-    address: 'Accra, Ghana',
-  });
+  // Phone slideshow in hero
+  const [heroSlide, setHeroSlide] = useState(0);
 
+  // Features carousel
+  const [featureIndex, setFeatureIndex] = useState(0);
+
+  // Pricing calculator state
+  const [pricingTab, setPricingTab] = useState('SMS');
+  const [budgetValue, setBudgetValue] = useState('');
+
+  // Delivery rate circle animated counter
+  const [counterVal, setCounterVal] = useState(0);
+  const circleRef = useRef(null);
+  const hasAnimatedCircle = useRef(false);
+
+  // API Integrations Marquee
+  const [selectedPill, setSelectedPill] = useState(null);
+  const [isMarqueePaused, setIsMarqueePaused] = useState(false);
+
+  // Fetch dynamic SMS pricing
   useEffect(() => {
-    fetchContact();
+    let isMounted = true;
+    API.get('/wallet')
+      .then((res) => {
+        if (isMounted && res.data?.data?.ratePerUnit) {
+          setSmsRate(Number(res.data.data.ratePerUnit) || 0.04);
+        }
+      })
+      .catch(() => {
+        // Fallback to default
+      });
+    return () => {
+      isMounted = false;
+    };
   }, []);
 
-  const fetchContact = async () => {
-    try {
-      const res = await API.get('/settings/contact');
-      if (res.data.success) {
-        setContactInfo(res.data.data);
-      }
-    } catch (err) {
-      console.error('Failed to load landing contact info', err);
+  // Chatbase Script Loader
+  useEffect(() => {
+    if (!window.chatbase || window.chatbase('getState') !== 'initialized') {
+      window.chatbase = (...args) => {
+        if (!window.chatbase.q) {
+          window.chatbase.q = [];
+        }
+        window.chatbase.q.push(args);
+      };
+      window.chatbase = new Proxy(window.chatbase, {
+        get(target, prop) {
+          if (prop === 'q') return target.q;
+          return (...args) => target(prop, ...args);
+        },
+      });
     }
-  };
 
-  const handleSimSend = () => {
-    setSimSending(true);
-    setTimeout(() => {
-      setSimSending(false);
-      setSimSentSuccess(true);
-      setTimeout(() => setSimSentSuccess(false), 3000);
-    }, 1500);
-  };
+    const scriptId = 'chatbase-embed-script';
+    if (!document.getElementById(scriptId)) {
+      const script = document.createElement('script');
+      script.id = scriptId;
+      script.src = 'https://www.chatbase.co/embed.min.js';
+      script.id = 'Fe1eGRpV2CXOlZNESp5wk';
+      script.domain = 'www.chatbase.co';
+      document.body.appendChild(script);
+    }
+  }, []);
 
+  // Hero slideshow auto-advance (4s)
+  useEffect(() => {
+    const timer = setInterval(() => {
+      setHeroSlide((prev) => (prev === 0 ? 1 : 0));
+    }, 4000);
+    return () => clearInterval(timer);
+  }, []);
+
+  // Features carousel auto-advance (3.5s)
+  useEffect(() => {
+    const timer = setInterval(() => {
+      setFeatureIndex((prev) => (prev + 1) % 8);
+    }, 3500);
+    return () => clearInterval(timer);
+  }, []);
+
+  // Delivery circle intersection observer
+  useEffect(() => {
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries[0].isIntersecting && !hasAnimatedCircle.current) {
+          hasAnimatedCircle.current = true;
+          let current = 0;
+          const target = 99;
+          const interval = setInterval(() => {
+            current += 1;
+            setCounterVal(current);
+            if (current >= target) {
+              clearInterval(interval);
+            }
+          }, 18);
+        }
+      },
+      { threshold: 0.4 }
+    );
+
+    if (circleRef.current) {
+      observer.observe(circleRef.current);
+    }
+
+    return () => observer.disconnect();
+  }, []);
+
+  // FAQ toggle
   const toggleFaq = (index) => {
     setOpenFaq(openFaq === index ? null : index);
   };
 
+  // Pricing packages
+  const packages = {
+    SMS: {
+      name: 'Standard',
+      price: 10,
+      units: Math.round(10 / smsRate).toLocaleString(),
+      unitLabel: 'SMS included',
+      rate: smsRate,
+      rateDisplay: smsRate.toFixed(2),
+      rateLabel: 'GHS per SMS',
+      unitWord: 'SMS',
+    },
+    Voice: {
+      name: 'Standard',
+      price: 20,
+      units: '100',
+      unitLabel: 'Minutes included',
+      rate: 0.2,
+      rateDisplay: '0.05',
+      rateLabel: 'GHS per 15 seconds',
+      unitWord: 'min',
+    },
+  };
+
+  const currentPkg = packages[pricingTab];
+
+  // Calculate budget estimate
+  let budgetResult = '';
+  const parsedBudget = parseFloat(budgetValue);
+  if (!isNaN(parsedBudget) && parsedBudget > 0) {
+    const units = parsedBudget / currentPkg.rate;
+    const formatted =
+      pricingTab === 'SMS'
+        ? Math.round(units).toLocaleString()
+        : units.toFixed(1);
+    budgetResult = `≈ ${formatted} ${currentPkg.unitWord}`;
+  }
+
+  // Feature slides
+  const featureList = [
+    {
+      title: 'Delivery analytics',
+      desc: 'Track your SMS performance in real time with clear delivery reports and detailed analytics.',
+    },
+    {
+      title: 'Schedule campaigns',
+      desc: 'Queue messages for the perfect time, and automate recurring campaigns. Reach customers even while you sleep.',
+    },
+    {
+      title: 'Team members',
+      desc: 'Invite team members and work together seamlessly. Manage your campaigns and account activities as a team.',
+    },
+    {
+      title: '24/7 dashboard access',
+      desc: 'Access your FasReach dashboard anytime, anywhere. Manage your SMS and voice campaigns, contacts, and messages 24/7 with no downtime.',
+    },
+    {
+      title: 'Custom Sender/Caller ID',
+      desc: 'Send messages under your own business, church, school or brand name instead of a random number.',
+    },
+    {
+      title: 'Developer API',
+      desc: 'Plug FasReach straight into your app, CRM or website with a simple, well-documented REST API.',
+    },
+    {
+      title: 'Text-to-Speech Engine',
+      desc: 'Type your message and our TTS engine converts it to natural-sounding audio. Supports English, Twi and French.',
+    },
+    {
+      title: 'Excel or CSV Upload',
+      desc: 'Easily upload your contacts using Excel or CSV files and get started with your campaigns in seconds.',
+    },
+  ];
+
+  // API platforms
+  const platforms = [
+    {
+      name: 'Web',
+      icon: (
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className="w-6 h-6">
+          <circle cx="12" cy="12" r="9" />
+          <ellipse cx="12" cy="12" rx="4" ry="9" />
+          <line x1="3" y1="12" x2="21" y2="12" />
+          <path d="M5 7h14M5 17h14" />
+        </svg>
+      ),
+    },
+    {
+      name: 'CRM',
+      icon: (
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className="w-6 h-6">
+          <circle cx="9" cy="8" r="3.2" />
+          <path d="M3.2 20c0-3.4 2.6-6 5.8-6s5.8 2.6 5.8 6" />
+          <circle cx="17.3" cy="8.8" r="2.4" />
+          <path d="M15.6 13.1c2.4.3 4.3 2.3 4.6 4.9" />
+        </svg>
+      ),
+    },
+    {
+      name: 'App',
+      icon: (
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className="w-6 h-6">
+          <rect x="3" y="3" width="18" height="18" rx="4" />
+          <rect x="6.4" y="6.4" width="5" height="5" rx="1.4" />
+          <rect x="12.6" y="6.4" width="5" height="5" rx="1.4" />
+          <rect x="6.4" y="12.6" width="5" height="5" rx="1.4" />
+          <rect x="12.6" y="12.6" width="5" height="5" rx="1.4" />
+        </svg>
+      ),
+    },
+  ];
+
+  const marqueeItems = [...platforms, ...platforms];
+
   const faqs = [
     {
-      q: 'How much does SMS cost on FasReach?',
-      a: 'SMS starts at GHS 0.04 per message. You can top up any amount via Mobile Money starting at GHS 1.00.',
+      q: 'Can I send spam through FasReach?',
+      a: 'No. FasReach is designed for legitimate communication—not spam, scams, or abusive messaging. Use the platform to send relevant, responsible messages to recipients who have agreed to receive communications from you.',
     },
     {
-      q: 'Do my unused SMS credits or funds expire?',
-      a: 'No! Your wallet cash balance and SMS credits NEVER expire. Use them whenever you need.',
+      q: 'Does my SMS or Voice credit expire?',
+      a: "No. Any credit you top up on FasReach stays on your account indefinitely — use it whenever you're ready to send SMS or make Voice calls.",
     },
     {
-      q: 'Can I send custom branded Sender IDs?',
-      a: 'Yes, you can register custom Sender IDs (e.g. YOURBRAND or CHURCH) for instant approval on your account.',
+      q: 'Can I send messages under my own business name?',
+      a: 'Yes. FasReach supports custom Sender IDs for SMS and Caller IDs for Voice, so recipients see your business, church, school or brand name instead of a random number.',
     },
     {
-      q: 'Which mobile networks in Ghana are supported?',
-      a: 'We deliver sub-second SMS to all networks in Ghana: MTN Ghana, Telecel (Vodafone), and AT (AirtelTigo).',
+      q: 'Is there an API for developers?',
+      a: 'Yes. FasReach provides a simple REST API for both SMS and Voice so you can integrate bulk messaging and automated calls directly into your app, website or CRM.',
     },
     {
-      q: 'Can I integrate FasReach into my website or software?',
-      a: 'Yes! We provide developer-friendly REST APIs with full documentation and ready-to-use code snippets.',
+      q: 'Which networks does FasReach deliver to?',
+      a: 'FasReach delivers to all major Ghanaian networks, including MTN, Telecel and AirtelTigo, with an average delivery rate of 99% for both SMS and Voice.',
+    },
+    {
+      q: 'How does Voice SMS work?',
+      a: 'Voice SMS lets you deliver important messages through automated voice calls. Simply upload your recipients, provide your voice message, and FasReach handles the delivery—making it easy to reach customers even when they may not read a text message.',
     },
   ];
 
   return (
-    <div className="min-h-screen bg-[#12151B] text-white font-sans overflow-x-hidden selection:bg-[#D4AF6A] selection:text-black relative">
-      {/* Dynamic Background Glow Elements */}
-      <div className="fixed -top-40 -left-40 w-[500px] h-[500px] bg-[#D4AF6A]/10 rounded-full blur-[140px] pointer-events-none z-0" />
-      <div className="fixed -bottom-40 -right-40 w-[500px] h-[500px] bg-[#B88E3E]/10 rounded-full blur-[140px] pointer-events-none z-0" />
+    <div className="bg-[#12151b] text-white font-sans min-h-screen selection:bg-[#b58a3a] selection:text-black">
+      {/* INLINE CSS FOR ADVANCED KEYFRAMES & CUSTOM EFFECTS */}
+      <style>{`
+        @keyframes scrollUp {
+          0% { transform: translateY(0); }
+          100% { transform: translateY(-50%); }
+        }
+        .animate-scrollUp {
+          animation: scrollUp 12s linear infinite;
+        }
+        .marquee-paused {
+          animation-play-state: paused !important;
+        }
+        .marquee-mask {
+          mask-image: linear-gradient(180deg, transparent, black 25%, black 75%, transparent);
+          -webkit-mask-image: linear-gradient(180deg, transparent, black 25%, black 75%, transparent);
+        }
+      `}</style>
 
-      {/* Header Navigation */}
-      <header className="sticky top-0 z-50 bg-[#1E232B]/90 backdrop-blur-xl border-b border-[rgba(212,175,106,0.15)] shadow-xl">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-20 flex items-center justify-between">
-          <Link to="/" className="flex items-center space-x-3 group">
-            <img src="/logo.jpg" alt="FasReach" className="w-11 h-11 rounded-2xl object-cover border-2 border-[#D4AF6A]/60 shadow-lg group-hover:scale-105 transition-transform" />
-            <span className="text-2xl font-black tracking-wide text-white">
-              Fas<span className="text-[#D4AF6A]">Reach</span>
-            </span>
-          </Link>
+      {/* HEADER */}
+      <header className="fixed top-0 left-0 w-full z-50 bg-[#12151b]/95 backdrop-blur-md border-b border-[#222]">
+        <div className="w-[92%] max-w-[1150px] mx-auto h-[72px] flex items-center justify-between">
+          <a href="#home" className="text-[27px] font-black flex items-center tracking-tight">
+            <img src="/logo.png" alt="FasReach logo" className="h-[34px] w-auto block mr-2" onError={(e) => { e.target.src = '/logo.jpg'; }} />
+            <span className="text-[#c49a4a]">Fas</span>Reach.
+          </a>
 
-          <nav className="hidden md:flex items-center space-x-8 text-xs font-bold text-[#AEB4BC]">
-            <a href="https://app.fasreach.com" className="text-[#D4AF6A] font-extrabold flex items-center space-x-1 hover:underline">
-              <Sparkles className="w-3.5 h-3.5" />
-              <span>Products Portal</span>
-            </a>
-            <a href="#features" className="hover:text-[#D4AF6A] transition-colors">Features</a>
-            <a href="#simulator" className="hover:text-[#D4AF6A] transition-colors">Live Demo</a>
-            <a href="#pricing" className="hover:text-[#D4AF6A] transition-colors">Pricing</a>
-            <a href="#faq" className="hover:text-[#D4AF6A] transition-colors">FAQ</a>
+          {/* Desktop Nav */}
+          <nav className="hidden md:flex items-center gap-7">
+            <a href="#home" className="text-[#ddd] text-sm hover:text-[#c49a4a] transition-colors">Home</a>
+            <a href="#features" className="text-[#ddd] text-sm hover:text-[#c49a4a] transition-colors">Features</a>
+            <a href="#pricing" className="text-[#ddd] text-sm hover:text-[#c49a4a] transition-colors">Pricing</a>
+            <a href="#audience" className="text-[#ddd] text-sm hover:text-[#c49a4a] transition-colors">Who We Serve</a>
+            <a href="#how" className="text-[#ddd] text-sm hover:text-[#c49a4a] transition-colors">How It Works</a>
+            <a href="#faq" className="text-[#ddd] text-sm hover:text-[#c49a4a] transition-colors">FAQ</a>
           </nav>
 
-          <div className="flex items-center space-x-2 sm:space-x-4">
-            <Link to="/login" className="text-xs font-bold text-[#AEB4BC] hover:text-[#D4AF6A] px-3 py-2 transition-colors">
-              Sign In
+          {/* Auth Actions */}
+          <div className="flex items-center gap-2.5 sm:gap-3">
+            <Link
+              to="/login"
+              className="text-[#ddd] text-xs sm:text-sm px-3.5 sm:px-4 py-2 rounded-full border border-[#444] hover:border-[#b58a3a] hover:text-[#c49a4a] transition-all whitespace-nowrap"
+            >
+              Log in
             </Link>
             <Link
               to="/register"
-              className="bg-gradient-to-r from-[#D4AF6A] to-[#B88E3E] hover:from-[#E7D3A4] hover:to-[#D4AF6A] text-black font-extrabold text-xs px-4 py-2.5 sm:px-5 sm:py-2.5 rounded-xl shadow-[0_0_20px_rgba(212,175,106,0.3)] hover:scale-105 transition-all shrink-0"
+              className="bg-[#b58a3a] text-[#080808] text-xs sm:text-sm font-bold px-3.5 sm:px-5 py-2 rounded-full hover:bg-[#c49a4a] transition-all whitespace-nowrap"
             >
-              Sign Up
+              Sign up
             </Link>
+
+            {/* Mobile Hamburger Button */}
+            <button
+              onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
+              className="md:hidden flex items-center justify-center w-9 h-9 rounded-full border border-[#333] text-white hover:text-[#b58a3a] transition-colors ml-1"
+              aria-label="Toggle navigation menu"
+            >
+              ⋮
+            </button>
           </div>
         </div>
+
+        {/* Mobile Dropdown Nav */}
+        {mobileMenuOpen && (
+          <nav className="md:hidden bg-[#050505] border-b border-[#222] px-6 py-5 flex flex-col gap-4 text-sm">
+            <a href="#home" onClick={() => setMobileMenuOpen(false)} className="text-[#ddd] hover:text-[#c49a4a]">Home</a>
+            <a href="#features" onClick={() => setMobileMenuOpen(false)} className="text-[#ddd] hover:text-[#c49a4a]">Features</a>
+            <a href="#pricing" onClick={() => setMobileMenuOpen(false)} className="text-[#ddd] hover:text-[#c49a4a]">Pricing</a>
+            <a href="#audience" onClick={() => setMobileMenuOpen(false)} className="text-[#ddd] hover:text-[#c49a4a]">Who We Serve</a>
+            <a href="#how" onClick={() => setMobileMenuOpen(false)} className="text-[#ddd] hover:text-[#c49a4a]">How It Works</a>
+            <a href="#faq" onClick={() => setMobileMenuOpen(false)} className="text-[#ddd] hover:text-[#c49a4a]">FAQ</a>
+          </nav>
+        )}
       </header>
 
-      {/* 1. Hero Section */}
-      <section className="relative pt-12 pb-20 lg:pt-20 lg:pb-28 z-10">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-12 items-center">
-            {/* Hero Text Copy */}
-            <div className="lg:col-span-7 space-y-6 text-center lg:text-left">
-              <div className="inline-flex items-center space-x-2 bg-[#2A3038]/90 border border-[rgba(212,175,106,0.3)] px-4 py-1.5 rounded-full text-xs font-bold text-[#D4AF6A] backdrop-blur-md shadow-lg">
-                <Sparkles className="w-4 h-4 text-[#D4AF6A] animate-pulse" />
-                <span>Ghana's Premier Bulk SMS & Messaging Infrastructure</span>
+      <main id="main-content">
+        {/* HERO SECTION */}
+        <section className="pt-[140px] pb-[80px] sm:pt-[150px] sm:pb-[100px] min-h-[760px] flex items-center" id="home">
+          <div className="w-[92%] max-w-[1150px] mx-auto grid grid-cols-1 lg:grid-cols-[1.1fr_0.9fr] gap-12 lg:gap-16 items-center">
+            {/* Left Column */}
+            <div className="text-center lg:text-left">
+              <div className="inline-block border border-[#705421] text-[#c49a4a] px-3.5 py-2 rounded-full text-xs mb-5 font-medium tracking-wide">
+                Customer Engagement Platform
               </div>
 
-              <h1 className="text-4xl sm:text-6xl font-black text-white tracking-tight leading-none">
-                Reach Thousands in Seconds with <span className="bg-gradient-to-r from-[#D4AF6A] via-[#E7D3A4] to-[#B88E3E] bg-clip-text text-transparent">Instant Bulk SMS</span>
+              <h1 className="text-[44px] sm:text-[58px] lg:text-[75px] leading-[1.02] font-black tracking-[-2px] sm:tracking-[-3px]">
+                Reach More People.{' '}
+                <span className="text-[#c49a4a] block sm:inline">Grow Your Business.</span>
               </h1>
 
-              {/* Quick Trust Badges */}
-              <div className="grid grid-cols-3 gap-3 max-w-lg mx-auto lg:mx-0 pt-2">
-                <div className="bg-[#1E232B]/80 border border-[rgba(212,175,106,0.2)] p-3 rounded-2xl text-center">
-                  <span className="text-lg sm:text-xl font-extrabold text-[#D4AF6A] block font-mono">Sub-Second</span>
-                  <span className="text-[10px] text-[#AEB4BC] font-semibold">Delivery Speed</span>
+              <p className="text-[#aaa] text-base sm:text-[17px] max-w-[650px] mx-auto lg:mx-0 my-6 sm:my-7 leading-relaxed">
+                Send Bulk SMS and Voice messages in Ghana to customers, students, members and audiences with FasReach.
+                Reach more people and grow your business with simple, reliable marketing.
+              </p>
+
+              <div className="flex flex-wrap gap-3.5 justify-center lg:justify-start">
+                <a
+                  href="#features"
+                  className="inline-block px-6 py-3.5 rounded-full font-bold text-xs sm:text-[13px] border border-[#555] text-white hover:border-[#b58a3a] hover:text-[#c49a4a] transition-all"
+                >
+                  Explore Features
+                </a>
+                <Link
+                  to="/register"
+                  className="inline-block px-6 py-3.5 rounded-full font-bold text-xs sm:text-[13px] bg-[#b58a3a] text-[#050505] hover:bg-[#c49a4a] hover:-translate-y-0.5 transition-all shadow-lg shadow-[#b58a3a]/20"
+                >
+                  Get Started Free
+                </Link>
+              </div>
+
+              <div className="flex gap-8 sm:gap-9 mt-10 justify-center lg:justify-start">
+                <div>
+                  <strong className="block text-[#c49a4a] text-xl sm:text-[22px] font-bold">10K+</strong>
+                  <span className="text-[#888] text-[11px]">SMS/Calls delivered</span>
                 </div>
-                <div className="bg-[#1E232B]/80 border border-[rgba(212,175,106,0.2)] p-3 rounded-2xl text-center">
-                  <span className="text-lg sm:text-xl font-extrabold text-emerald-400 block font-mono">99.9%</span>
-                  <span className="text-[10px] text-[#AEB4BC] font-semibold">Network Uptime</span>
+                <div>
+                  <strong className="block text-[#c49a4a] text-xl sm:text-[22px] font-bold">98%</strong>
+                  <span className="text-[#888] text-[11px]">Open Rate</span>
                 </div>
-                <div className="bg-[#1E232B]/80 border border-[rgba(212,175,106,0.2)] p-3 rounded-2xl text-center">
-                  <span className="text-lg sm:text-xl font-extrabold text-[#D4AF6A] block font-mono">GHS 0.04</span>
-                  <span className="text-[10px] text-[#AEB4BC] font-semibold">Starting Rate</span>
+                <div>
+                  <strong className="block text-[#c49a4a] text-xl sm:text-[22px] font-bold">650+</strong>
+                  <span className="text-[#888] text-[11px]">Happy Clients</span>
+                </div>
+              </div>
+            </div>
+
+            {/* Right Column: Hero Phone Slideshow */}
+            <div className="flex flex-col items-center">
+              <div className="w-full max-w-[420px] overflow-hidden rounded-3xl mx-auto">
+                <div
+                  className="flex transition-transform duration-500 ease-out"
+                  style={{
+                    width: '200%',
+                    transform: `translateX(-${heroSlide * 50}%)`,
+                  }}
+                >
+                  {/* Slide 1: SMS Notification */}
+                  <div className="w-1/2 flex-shrink-0 flex flex-col items-center px-2 py-4">
+                    <div className="text-[1.1rem] font-medium mb-4 text-[#f1f5f9] text-center">SMS Notification</div>
+                    <div className="w-[240px] h-[480px] bg-[#111] rounded-[36px] border-[8px] border-[#222] shadow-[0_0_0_2px_#444,0_25px_50px_-12px_rgba(0,0,0,0.6)] relative overflow-hidden flex flex-col">
+                      {/* Notch */}
+                      <div className="absolute top-0 left-1/2 -translate-x-1/2 w-[110px] h-[22px] bg-[#111] rounded-b-[14px] z-10" />
+
+                      {/* Status bar */}
+                      <div className="h-9 bg-[#1c1c1e] flex justify-between items-center px-4 text-[11px] text-white font-medium z-0">
+                        <span className="tabular-nums">9:41</span>
+                        <div className="flex gap-1 items-center">
+                          <span>100%</span>
+                        </div>
+                      </div>
+
+                      {/* Screen content */}
+                      <div className="flex-1 bg-black flex flex-col">
+                        <div className="bg-[#1c1c1e] px-4 py-3 text-center border-b border-[#2c2c2e]">
+                          <div className="text-[15px] font-semibold text-white">MY BRAND</div>
+                          <div className="text-[11px] text-[#8e8e93] mt-0.5">Messages</div>
+                        </div>
+                        <div className="flex-1 p-3 flex flex-col gap-2.5 overflow-y-auto">
+                          <div className="max-w-[85%] p-3 rounded-[18px] rounded-bl-sm bg-[#262626] text-white text-[13px] leading-snug">
+                            <div className="text-[11px] font-semibold text-[#c49a4a] mb-1">MY BRAND</div>
+                            Hello! Your order has been successfully confirmed. Thank you for choosing us.
+                            <div className="text-[10px] text-[#8e8e93] mt-1 text-right">Just now</div>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Slide 2: Incoming Voice Call */}
+                  <div className="w-1/2 flex-shrink-0 flex flex-col items-center px-2 py-4">
+                    <div className="text-[1.1rem] font-medium mb-4 text-[#f1f5f9] text-center">Incoming Voice Call</div>
+                    <div className="w-[240px] h-[480px] bg-[#111] rounded-[36px] border-[8px] border-[#222] shadow-[0_0_0_2px_#444,0_25px_50px_-12px_rgba(0,0,0,0.6)] relative overflow-hidden flex flex-col">
+                      {/* Notch */}
+                      <div className="absolute top-0 left-1/2 -translate-x-1/2 w-[110px] h-[22px] bg-[#111] rounded-b-[14px] z-10" />
+
+                      {/* Status bar */}
+                      <div className="h-9 bg-[#1c1c1e] flex justify-between items-center px-4 text-[11px] text-white font-medium z-0">
+                        <span className="tabular-nums">9:41</span>
+                        <div className="flex gap-1 items-center">
+                          <span>100%</span>
+                        </div>
+                      </div>
+
+                      {/* Call Screen */}
+                      <div className="flex-1 bg-gradient-to-b from-[#1c1c1e] to-black flex flex-col items-center justify-between py-8 px-5 text-center">
+                        <div className="mt-4">
+                          <div className="w-20 h-20 rounded-full bg-[#c49a4a] flex items-center justify-center text-[28px] font-bold text-white mx-auto mb-3 shadow-[0_8px_20px_rgba(196,154,74,0.4)]">
+                            MB
+                          </div>
+                          <div className="text-[22px] font-semibold text-white mb-1">MY BRAND</div>
+                          <div className="text-sm text-[#8e8e93]">Incoming call…</div>
+                        </div>
+
+                        <div className="flex gap-10 items-center mb-4">
+                          <button
+                            type="button"
+                            className="w-14 h-14 rounded-full bg-[#ff3b30] text-white flex items-center justify-center text-xl shadow-lg"
+                            aria-label="Decline"
+                          >
+                            ✕
+                          </button>
+                          <button
+                            type="button"
+                            className="w-14 h-14 rounded-full bg-[#34c759] text-white flex items-center justify-center text-xl shadow-lg"
+                            aria-label="Accept"
+                          >
+                            📞
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
                 </div>
               </div>
 
-              <div className="flex flex-col sm:flex-row items-center justify-center lg:justify-start gap-4 pt-4">
-                <Link
-                  to="/register"
-                  className="w-full sm:w-auto bg-gradient-to-r from-[#D4AF6A] to-[#B88E3E] hover:from-[#E7D3A4] hover:to-[#D4AF6A] text-black font-extrabold text-sm px-8 py-4 rounded-2xl flex items-center justify-center space-x-3 shadow-[0_0_30px_rgba(212,175,106,0.4)] hover:scale-105 transition-all"
+              {/* Controls */}
+              <div className="flex items-center justify-center gap-5 mt-6">
+                <button
+                  type="button"
+                  onClick={() => setHeroSlide((prev) => (prev === 0 ? 1 : 0))}
+                  className="w-10 h-10 rounded-full bg-white/10 border border-white/15 text-[#e2e8f0] text-lg flex items-center justify-center hover:bg-white/20 active:scale-95 transition-all"
+                  aria-label="Previous slide"
                 >
-                  <span>Start Free Trial</span>
-                  <ArrowRight className="w-4 h-4" />
-                </Link>
+                  ‹
+                </button>
+                <div className="flex gap-2">
+                  <span
+                    onClick={() => setHeroSlide(0)}
+                    className={`w-2 h-2 rounded-full cursor-pointer transition-all ${
+                      heroSlide === 0 ? 'bg-[#b58a3a] scale-125' : 'bg-white/25'
+                    }`}
+                  />
+                  <span
+                    onClick={() => setHeroSlide(1)}
+                    className={`w-2 h-2 rounded-full cursor-pointer transition-all ${
+                      heroSlide === 1 ? 'bg-[#b58a3a] scale-125' : 'bg-white/25'
+                    }`}
+                  />
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setHeroSlide((prev) => (prev === 0 ? 1 : 0))}
+                  className="w-10 h-10 rounded-full bg-white/10 border border-white/15 text-[#e2e8f0] text-lg flex items-center justify-center hover:bg-white/20 active:scale-95 transition-all"
+                  aria-label="Next slide"
+                >
+                  ›
+                </button>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        {/* STATS BAR */}
+        <section className="border-y border-[#222] bg-[#12151b]">
+          <div className="w-[92%] max-w-[1150px] mx-auto grid grid-cols-2 md:grid-cols-4">
+            <div className="text-center py-7 px-2.5 border-r border-b md:border-b-0 border-[#222]">
+              <strong className="text-[#c49a4a] text-2xl font-bold block">Low cost</strong>
+              <p className="text-[#888] text-[11px] mt-1">SMS and Voice</p>
+            </div>
+            <div className="text-center py-7 px-2.5 border-b md:border-b-0 md:border-r border-[#222]">
+              <strong className="text-[#c49a4a] text-2xl font-bold block">99%</strong>
+              <p className="text-[#888] text-[11px] mt-1">Delivery Rate</p>
+            </div>
+            <div className="text-center py-7 px-2.5 border-r border-[#222]">
+              <strong className="text-[#c49a4a] text-2xl font-bold block">∞</strong>
+              <p className="text-[#888] text-[11px] mt-1">No Credit Expiration</p>
+            </div>
+            <div className="text-center py-7 px-2.5">
+              <strong className="text-[#c49a4a] text-2xl font-bold block">API</strong>
+              <p className="text-[#888] text-[11px] mt-1">Integration Ready</p>
+            </div>
+          </div>
+        </section>
+
+        {/* FEATURES & PRICING CALCULATOR */}
+        <section className="py-20 sm:py-24" id="features">
+          <div className="w-[92%] max-w-[1150px] mx-auto text-center md:text-left">
+            <span className="text-[#c49a4a] text-[10px] font-bold tracking-[2px]">WHY FASREACH</span>
+            <h2 className="text-[36px] sm:text-[46px] lg:text-[58px] font-bold leading-[1.05] tracking-[-2px] mt-3.5 mb-4">
+              Built for businesses<br />that need to be heard
+            </h2>
+            <p className="text-[#888] max-w-[650px] text-sm leading-relaxed">
+              Everything you need to plan, send and track Voice and SMS campaigns
+              in Ghana — enjoy transparent pricing without the setup headaches or hidden fees.
+            </p>
+          </div>
+
+          <div className="w-[92%] max-w-[920px] mx-auto mt-10 flex flex-col md:flex-row items-stretch justify-center gap-8 lg:gap-10">
+            {/* Features Carousel Box */}
+            <div className="w-full md:max-w-[420px] flex-shrink-0">
+              <div className="relative w-full overflow-hidden rounded-xl bg-[#1e232b] border border-[#292929] shadow-lg h-full flex flex-col justify-between">
+                <div
+                  className="flex transition-transform duration-1000 ease-in-out"
+                  style={{
+                    transform: `translateX(-${featureIndex * 100}%)`,
+                  }}
+                >
+                  {featureList.map((f, i) => (
+                    <div key={i} className="min-w-full p-7 sm:p-8 text-center border-t-4 border-[#b58a3a] box-border">
+                      <h3 className="text-xl sm:text-[1.4rem] font-semibold text-white mb-2">{f.title}</h3>
+                      <p className="text-sm sm:text-[1.1rem] text-[#aaa] leading-relaxed">{f.desc}</p>
+                    </div>
+                  ))}
+                </div>
+
+                {/* Nav buttons */}
+                <button
+                  type="button"
+                  onClick={() => setFeatureIndex((prev) => (prev - 1 + featureList.length) % featureList.length)}
+                  className="absolute top-1/2 -translate-y-1/2 left-2.5 w-9 h-9 rounded-full bg-[#1e232b]/90 border border-[#444] text-[#ddd] flex items-center justify-center text-lg hover:bg-[#b58a3a] hover:text-[#050505] transition-colors z-10"
+                  aria-label="Previous feature"
+                >
+                  ‹
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setFeatureIndex((prev) => (prev + 1) % featureList.length)}
+                  className="absolute top-1/2 -translate-y-1/2 right-2.5 w-9 h-9 rounded-full bg-[#1e232b]/90 border border-[#444] text-[#ddd] flex items-center justify-center text-lg hover:bg-[#b58a3a] hover:text-[#050505] transition-colors z-10"
+                  aria-label="Next feature"
+                >
+                  ›
+                </button>
+
+                {/* Dots */}
+                <div className="text-center py-3 bg-[#1e232b]">
+                  {featureList.map((_, i) => (
+                    <span
+                      key={i}
+                      onClick={() => setFeatureIndex(i)}
+                      className={`inline-block w-2.5 h-2.5 mx-1 rounded-full cursor-pointer transition-colors ${
+                        featureIndex === i ? 'bg-[#b58a3a]' : 'bg-[#444]'
+                      }`}
+                    />
+                  ))}
+                </div>
+              </div>
+            </div>
+
+            {/* Pricing Calculator Box */}
+            <div className="w-full md:max-w-[380px]" id="pricing">
+              <div className="w-full bg-[#1e232b] rounded-2xl border border-[#292929] shadow-xl overflow-hidden h-full flex flex-col justify-between">
+                <div className="p-5 pb-4">
+                  <div className="flex bg-[#12151b] rounded-full p-1">
+                    <button
+                      type="button"
+                      onClick={() => setPricingTab('SMS')}
+                      className={`flex-1 py-2 text-xs font-medium rounded-full transition-all ${
+                        pricingTab === 'SMS' ? 'bg-[#b58a3a] text-[#050505] font-bold' : 'text-[#aaa]'
+                      }`}
+                    >
+                      SMS
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setPricingTab('Voice')}
+                      className={`flex-1 py-2 text-xs font-medium rounded-full transition-all ${
+                        pricingTab === 'Voice' ? 'bg-[#b58a3a] text-[#050505] font-bold' : 'text-[#aaa]'
+                      }`}
+                    >
+                      Voice
+                    </button>
+                  </div>
+                </div>
+
+                <div className="px-5 pb-6">
+                  <div className="relative bg-[#b58a3a] rounded-[18px] p-5 text-[#050505] shadow-[0_8px_20px_rgba(181,138,58,0.25)]">
+                    <div className="absolute -top-3 left-1/2 -translate-x-1/2 bg-white text-[#705421] text-[11px] font-semibold px-3 py-1 rounded-full shadow-md whitespace-nowrap">
+                      Pay as you Go
+                    </div>
+
+                    <div className="flex justify-between items-start gap-3 mt-2 mb-4">
+                      <div>
+                        <div className="text-[11px] text-[#050505]/75 font-medium tracking-wide">
+                          {currentPkg.name}
+                        </div>
+                        <div className="text-[28px] font-bold leading-tight text-[#050505]">
+                          GHS {currentPkg.price}
+                        </div>
+                      </div>
+
+                      <div className="bg-[#050505]/15 rounded-xl p-2.5 min-w-[130px]">
+                        <div className="text-[11px] text-[#050505]/80 leading-snug mb-1">
+                          Have a budget amount?
+                        </div>
+                        <div className="relative">
+                          <span className="absolute left-2 top-1/2 -translate-y-1/2 text-xs text-[#050505]/70 font-semibold">
+                            GHS
+                          </span>
+                          <input
+                            type="number"
+                            min="0"
+                            step="any"
+                            placeholder="0.00"
+                            value={budgetValue}
+                            onChange={(e) => setBudgetValue(e.target.value)}
+                            className="w-full bg-white/25 border border-[#050505]/20 rounded-lg pl-9 pr-2 py-1 text-xs text-[#050505] font-semibold outline-none focus:border-[#050505]/50 placeholder-[#050505]/40"
+                          />
+                        </div>
+                        <div className="mt-1 text-[11px] text-[#050505] font-semibold min-h-[16px]">
+                          {budgetResult}
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="flex justify-between mb-3 text-xs">
+                      <div>
+                        <div className="text-[15px] font-bold text-[#050505]">{currentPkg.units}</div>
+                        <div className="text-[11px] text-[#050505]/75">{currentPkg.unitLabel}</div>
+                      </div>
+                      <div className="text-right">
+                        <div className="text-[15px] font-bold text-[#050505]">{currentPkg.rateDisplay}</div>
+                        <div className="text-[11px] text-[#050505]/75">{currentPkg.rateLabel}</div>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-1.5 text-xs text-[#050505] font-medium mb-4">
+                      <span className="text-base font-bold">∞</span>
+                      <span>Non-Expiry Credits</span>
+                    </div>
+
+                    <Link
+                      to="/register"
+                      className="block w-full text-center bg-[#050505] text-[#b58a3a] font-semibold text-sm py-2.5 rounded-xl hover:bg-[#1a1a1a] hover:text-[#c49a4a] transition-all"
+                    >
+                      Get Started
+                    </Link>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* Bulk Discount Card */}
+          <div className="bg-[#1e232b] rounded-2xl p-6 max-w-[280px] mx-auto mt-8 border border-[#292929] text-center">
+            <h3 className="text-lg font-medium text-[#b58a3a] mb-2">High volume discounts</h3>
+            <p className="text-xs text-white leading-relaxed mb-4">
+              Want to send large SMS / Voice campaigns? Get discounted pricing.
+            </p>
+            <a
+              href="mailto:fasreachsupport@gmail.com"
+              className="inline-flex items-center gap-2 bg-[#b58a3a] text-black text-xs font-semibold px-4 py-2 rounded-full hover:bg-[#c49a4a] transition-all group"
+            >
+              Contact us <span className="group-hover:translate-x-1 transition-transform">→</span>
+            </a>
+          </div>
+        </section>
+
+        {/* DELIVERY CIRCLE SECTION */}
+        <section className="py-20 sm:py-24 bg-[#12151b] border-t border-[#222]" id="delivery">
+          <div className="w-[92%] max-w-[1150px] mx-auto grid grid-cols-1 md:grid-cols-2 gap-12 lg:gap-16 items-center">
+            <div className="text-center md:text-left">
+              <span className="text-[#c49a4a] text-[10px] font-bold tracking-[2px]">RELIABILITY</span>
+              <h2 className="text-[36px] sm:text-[46px] lg:text-[58px] font-bold leading-[1.05] tracking-[-2px] mt-3.5 mb-4">
+                Every message,<br />where it's meant to go
+              </h2>
+              <p className="text-[#888] text-sm leading-relaxed max-w-[500px] mx-auto md:mx-0">
+                FasReach routes every SMS and Voice call through direct network connections
+                across Ghana, so your campaigns reach real people — not spam
+                filters or dead numbers.
+              </p>
+
+              <div className="mt-6 flex flex-col gap-3 text-xs sm:text-sm text-[#ccc]">
+                <div className="flex items-center gap-2 justify-center md:justify-start">
+                  <span className="text-[#c49a4a] font-bold">✓</span> Direct routes to MTN, Telecel and AirtelTigo
+                </div>
+                <div className="flex items-center gap-2 justify-center md:justify-start">
+                  <span className="text-[#c49a4a] font-bold">✓</span> Real-time delivery reports on every message
+                </div>
+                <div className="flex items-center gap-2 justify-center md:justify-start">
+                  <span className="text-[#c49a4a] font-bold">✓</span> Automatic retry on temporary network failures
+                </div>
+                <div className="flex items-center gap-2 justify-center md:justify-start">
+                  <span className="text-[#c49a4a] font-bold">✓</span> Clean number validation before you send
+                </div>
+              </div>
+            </div>
+
+            <div className="flex justify-center" ref={circleRef}>
+              <div
+                className="w-[260px] h-[260px] sm:w-[300px] sm:h-[300px] rounded-full relative flex items-center justify-center shadow-[0_0_60px_rgba(181,138,58,0.08)] transition-all"
+                style={{
+                  background: `conic-gradient(#c49a4a 0deg, #c49a4a ${(counterVal / 100) * 360}deg, #202020 ${(counterVal / 100) * 360}deg)`,
+                }}
+              >
+                {/* Inner cutout */}
+                <div className="absolute w-[234px] h-[234px] sm:w-[272px] sm:h-[272px] rounded-full bg-[#090909]" />
+                <div className="relative z-10 text-center">
+                  <div className="text-[62px] sm:text-[75px] font-black leading-none text-white">
+                    {counterVal}
+                    <span className="text-[#c49a4a] text-2xl sm:text-[27px] font-bold">%</span>
+                  </div>
+                  <p className="text-[#888] text-[11px] mt-2">Average delivery rate</p>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        {/* USE CASE EXAMPLES */}
+        <section className="py-16 bg-[#12151b] border-t border-[#222]">
+          <div className="w-[92%] max-w-[1150px] mx-auto text-center md:text-left">
+            <span className="text-[#c49a4a] text-[10px] font-bold tracking-[2px]">USE CASES</span>
+            <h2 className="text-[32px] sm:text-[42px] font-bold leading-tight tracking-[-1.5px] mt-3 mb-6">
+              One platform,<br />every kind of message
+            </h2>
+
+            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-6 gap-2.5 mt-4">
+              {[
+                { title: 'Promo', sub: 'Sales & offers' },
+                { title: 'School', sub: 'Attendance & fees' },
+                { title: 'Church', sub: 'Service reminders' },
+                { title: 'NGO', sub: 'Outreach alerts' },
+                { title: 'Event', sub: 'Invites & RSVPs' },
+                { title: 'Alerts', sub: 'OTP & notices' },
+              ].map((item, i) => (
+                <div
+                  key={i}
+                  className="bg-[#1e232b] border border-[#222] rounded-lg p-3 sm:py-3.5 text-center hover:border-[#b58a3a] hover:-translate-y-0.5 transition-all cursor-pointer"
+                >
+                  <span className="block text-[#c49a4a] text-xs font-bold">{item.title}</span>
+                  <small className="text-[#777] text-[9px]">{item.sub}</small>
+                </div>
+              ))}
+            </div>
+          </div>
+        </section>
+
+        {/* WHO WE SERVE */}
+        <section className="py-20 sm:py-24" id="audience">
+          <div className="w-[92%] max-w-[1150px] mx-auto">
+            <div className="text-center md:text-left">
+              <span className="text-[#c49a4a] text-[10px] font-bold tracking-[2px]">WHO WE SERVE</span>
+              <h2 className="text-[36px] sm:text-[46px] lg:text-[58px] font-bold leading-[1.05] tracking-[-2px] mt-3.5 mb-4">
+                Trusted across every sector
+              </h2>
+              <p className="text-[#888] max-w-[650px] text-sm leading-relaxed">
+                From single-location shops to multi-branch organisations,
+                FasReach scales to however you communicate — via SMS or Voice.
+              </p>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-5 mt-10">
+              <div className="bg-[#1e232b] border border-[#222] rounded-2xl p-7 hover:border-[#705421] hover:-translate-y-1 transition-all">
+                <div className="w-12 h-12 rounded-xl bg-[#1d160b] text-[#c49a4a] flex items-center justify-center text-xl mb-4">
+                  🏪
+                </div>
+                <h3 className="text-lg font-semibold text-white mb-2">Businesses &amp; Retailers</h3>
+                <p className="text-xs text-[#888] leading-relaxed">
+                  Announce sales, restock alerts and order updates directly to your customers' phones via SMS or automated voice.
+                </p>
+              </div>
+
+              <div className="bg-[#1e232b] border border-[#222] rounded-2xl p-7 hover:border-[#705421] hover:-translate-y-1 transition-all">
+                <div className="w-12 h-12 rounded-xl bg-[#1d160b] text-[#c49a4a] flex items-center justify-center text-xl mb-4">
+                  🏫
+                </div>
+                <h3 className="text-lg font-semibold text-white mb-2">Schools &amp; Institutions</h3>
+                <p className="text-xs text-[#888] leading-relaxed">
+                  Keep parents informed on attendance, fees and school events without printed notices.
+                </p>
+              </div>
+
+              <div className="bg-[#1e232b] border border-[#222] rounded-2xl p-7 hover:border-[#705421] hover:-translate-y-1 transition-all">
+                <div className="w-12 h-12 rounded-xl bg-[#1d160b] text-[#c49a4a] flex items-center justify-center text-xl mb-4">
+                  ⛪
+                </div>
+                <h3 className="text-lg font-semibold text-white mb-2">Churches &amp; NGOs</h3>
+                <p className="text-xs text-[#888] leading-relaxed">
+                  Send service times, programme changes and outreach updates to your entire congregation or community.
+                </p>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        {/* HOW IT WORKS */}
+        <section className="py-20 sm:py-24 bg-[#12151b] border-t border-[#222]" id="how">
+          <div className="w-[92%] max-w-[1150px] mx-auto">
+            <div className="text-center md:text-left">
+              <span className="text-[#c49a4a] text-[10px] font-bold tracking-[2px]">HOW IT WORKS</span>
+              <h2 className="text-[36px] sm:text-[46px] lg:text-[58px] font-bold leading-[1.05] tracking-[-2px] mt-3.5 mb-10">
+                Sending your first campaign<br />takes minutes
+              </h2>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
+              {[
+                { num: '01', title: 'Create an account', desc: 'Sign up free and verify your business or organisation in under two minutes.' },
+                { num: '02', title: 'Top up credit', desc: 'Fund your wallet with Mobile Money or card — credit never expires.' },
+                { num: '03', title: 'Upload contacts', desc: "Import your contact list or connect FasReach's API to your own system." },
+                { num: '04', title: 'Send & track', desc: 'Launch your SMS or Voice campaign and watch delivery reports update in real time.' },
+              ].map((step, i) => (
+                <div key={i} className="border-t border-[#705421] pt-6 px-4">
+                  <span className="text-[#c49a4a] font-bold text-xs">{step.num}</span>
+                  <h3 className="text-base font-semibold text-white mt-4 mb-2">{step.title}</h3>
+                  <p className="text-xs text-[#888] leading-relaxed">{step.desc}</p>
+                </div>
+              ))}
+            </div>
+          </div>
+        </section>
+
+        {/* FAQ SECTION */}
+        <section className="py-20 sm:py-24" id="faq">
+          <div className="w-[92%] max-w-[1150px] mx-auto">
+            <span className="text-[#c49a4a] text-[10px] font-bold tracking-[2px]">FAQ</span>
+            <h2 className="text-[36px] sm:text-[46px] lg:text-[58px] font-bold leading-[1.05] tracking-[-2px] mt-3.5 mb-6">
+              Common questions
+            </h2>
+
+            <div className="max-w-[850px] divide-y divide-[#292929]">
+              {faqs.map((item, i) => (
+                <div key={i} className="py-4">
+                  <button
+                    type="button"
+                    onClick={() => toggleFaq(i)}
+                    className="w-full bg-none border-none text-white flex justify-between items-center py-2 text-left cursor-pointer font-bold text-sm sm:text-base hover:text-[#c49a4a] transition-colors"
+                  >
+                    <span>{item.q}</span>
+                    <span className={`text-[#c49a4a] text-xl transition-transform ${openFaq === i ? 'rotate-45' : ''}`}>
+                      +
+                    </span>
+                  </button>
+                  {openFaq === i && (
+                    <div className="text-xs sm:text-sm text-[#888] leading-relaxed pt-2 pb-3">
+                      {item.a}
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+          </div>
+        </section>
+
+        {/* SEO TEXT & API INTEGRATIONS MARQUEE */}
+        <section className="py-20 bg-[#12151b] border-t border-[#222]">
+          <div className="w-[92%] max-w-[1150px] mx-auto">
+            <div className="max-w-[900px] mb-14">
+              <span className="text-[#c49a4a] text-[10px] font-bold tracking-[2px]">BULK SMS AND VOICE IN GHANA</span>
+              <h2 className="text-[32px] sm:text-[42px] font-bold leading-tight tracking-[-1.5px] mt-3 mb-4">
+                Affordable Bulk SMS and Voice marketing for Ghanaian businesses
+              </h2>
+              <p className="text-xs sm:text-sm text-[#888] leading-relaxed mb-4">
+                <strong className="text-[#c49a4a]">FasReach</strong> is a Bulk SMS and Voice platform built for businesses,
+                schools, churches, NGOs and event organisers across Ghana. Whether
+                you're announcing a promotion, sending fee reminders, or keeping a
+                congregation informed, FasReach makes it simple to reach thousands
+                of people at once via text or automated voice calls.
+              </p>
+              <p className="text-xs sm:text-sm text-[#888] leading-relaxed">
+                With rates from <strong className="text-[#c49a4a]">GH₵{smsRate.toFixed(2)} per SMS</strong> and competitive Voice rates, a{' '}
+                <strong className="text-[#c49a4a]">99% delivery rate</strong>, custom Sender/Caller IDs and a full API for
+                developers, FasReach is designed to be the most affordable and
+                reliable way to send Bulk SMS and Voice messages in Ghana — with no credit expiration
+                and no long-term contracts.
+              </p>
+            </div>
+
+            {/* Integrations Marquee */}
+            <div className="pt-6 pb-10">
+              <div className="text-center text-xl font-bold text-white mb-6">API Integrations</div>
+              <div
+                className="relative bg-gradient-to-b from-[#1e232b] to-[#12151b] h-[220px] overflow-hidden rounded-2xl mx-auto max-w-[480px] border border-[#292929]"
+                onMouseEnter={() => setIsMarqueePaused(true)}
+                onMouseLeave={() => setIsMarqueePaused(false)}
+              >
+                <div className="marquee-mask absolute inset-0">
+                  <div className={`flex flex-col items-center gap-3.5 pt-6 animate-scrollUp ${isMarqueePaused ? 'marquee-paused' : ''}`}>
+                    {marqueeItems.map((p, idx) => (
+                      <div
+                        key={idx}
+                        onClick={() => setSelectedPill(idx % platforms.length)}
+                        className={`w-[78%] max-w-[380px] h-[68px] rounded-xl flex items-center justify-center gap-2.5 font-bold text-sm sm:text-base cursor-pointer flex-shrink-0 transition-all ${
+                          selectedPill === idx % platforms.length
+                            ? 'bg-[#c49a4a] text-[#050505] border-2 border-[#e0b85c]'
+                            : 'bg-[#b58a3a] text-[#050505] border-2 border-transparent'
+                        }`}
+                      >
+                        <span className="w-6 h-6 flex items-center justify-center">{p.icon}</span>
+                        <span>{p.name}</span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        {/* CTA */}
+        <section className="text-center py-24 sm:py-28 px-5 bg-[#12151b] border-t border-[#222]">
+          <div className="w-[92%] max-w-[1150px] mx-auto">
+            <span className="text-[#c49a4a] text-[10px] font-bold tracking-[2px]">GET STARTED</span>
+            <h2 className="text-[40px] sm:text-[54px] lg:text-[70px] leading-tight font-black tracking-[-2px] sm:tracking-[-3px] my-4">
+              Ready to reach<br />
+              <span className="text-[#c49a4a]">your audience?</span>
+            </h2>
+            <p className="text-[#888] text-xs sm:text-sm max-w-[600px] mx-auto mb-8 leading-relaxed">
+              Create your free FasReach account today and send your first Bulk SMS or Voice campaign in minutes.
+            </p>
+            <div className="flex flex-wrap gap-3.5 justify-center">
+              <Link
+                to="/register"
+                className="px-6 py-3 rounded-full font-bold text-xs sm:text-sm bg-[#b58a3a] text-[#050505] hover:bg-[#c49a4a] transition-all shadow-lg shadow-[#b58a3a]/20"
+              >
+                Create Free Account
+              </Link>
+              <a
+                href="#faq"
+                className="px-6 py-3 rounded-full font-bold text-xs sm:text-sm border border-[#555] text-white hover:border-[#b58a3a] hover:text-[#c49a4a] transition-all"
+              >
+                See FAQ
+              </a>
+            </div>
+          </div>
+        </section>
+      </main>
+
+      {/* FOOTER */}
+      <footer className="py-14 sm:py-16 border-t border-[#222] bg-[#0c0e13]">
+        <div className="w-[92%] max-w-[1150px] mx-auto">
+          <div className="grid grid-cols-1 md:grid-cols-[2fr_1fr] gap-10">
+            <div>
+              <a href="#home" className="text-2xl font-black flex items-center mb-3">
+                <img src="/logo.png" alt="FasReach Bulk SMS Ghana logo" className="h-[30px] w-auto mr-2" onError={(e) => { e.target.src = '/logo.jpg'; }} />
+                <span className="text-[#c49a4a]">Fas</span>Reach.
+              </a>
+              <p className="text-[#777] text-xs max-w-[340px] leading-relaxed mb-4">
+                Affordable, reliable Bulk SMS and Voice messaging for businesses, schools, churches and NGOs across Ghana.
+              </p>
+
+              {/* Social links */}
+              <div className="flex gap-2.5">
                 <a
-                  href="#simulator"
-                  className="w-full sm:w-auto bg-[#2A3038] hover:bg-[#343B45] text-white border border-[rgba(212,175,106,0.3)] font-bold text-sm px-8 py-4 rounded-2xl flex items-center justify-center space-x-2 shadow-lg transition-all"
+                  href="https://www.facebook.com/profile.php?id=61588708895731"
+                  target="_blank"
+                  rel="noreferrer"
+                  aria-label="Facebook"
+                  className="w-9 h-9 rounded-full border border-[#333] flex items-center justify-center text-white hover:text-[#c49a4a] hover:border-[#b58a3a] transition-all"
                 >
-                  <Smartphone className="w-4 h-4 text-[#D4AF6A]" />
-                  <span>Try Live Simulator</span>
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6">
+                    <path d="M15 8.5h2V5h-2c-2.2 0-4 1.8-4 4v2H9v3.5h2V22h3.5v-7.5H17l.7-3.5h-3.2V9c0-.6.4-1 1-1z" />
+                  </svg>
+                </a>
+                <a
+                  href="https://www.instagram.com/fasreach_sms?igsh=MW82azhxbHNudHdvdQ=="
+                  target="_blank"
+                  rel="noreferrer"
+                  aria-label="Instagram"
+                  className="w-9 h-9 rounded-full border border-[#333] flex items-center justify-center text-white hover:text-[#c49a4a] hover:border-[#b58a3a] transition-all"
+                >
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6">
+                    <rect x="3" y="3" width="18" height="18" rx="5" />
+                    <circle cx="12" cy="12" r="4" />
+                    <circle cx="17.2" cy="6.8" r="1" fill="currentColor" stroke="none" />
+                  </svg>
                 </a>
               </div>
             </div>
 
-            {/* 3D Smartphone Device Mockup Simulation */}
-            <div className="lg:col-span-5 flex justify-center">
-              <div className="w-full max-w-sm bg-[#1E232B] border-4 border-[#2A3038] rounded-[40px] p-4 shadow-[0_0_50px_rgba(212,175,106,0.2)] relative">
-                {/* Phone Speaker Notch */}
-                <div className="w-24 h-4 bg-[#2A3038] rounded-full mx-auto mb-4 flex items-center justify-center space-x-2">
-                  <div className="w-2.5 h-2.5 bg-[#12151B] rounded-full" />
-                  <div className="w-8 h-1.5 bg-[#12151B] rounded-full" />
-                </div>
+            {/* Links Columns */}
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-8">
+              <div className="flex flex-col gap-2">
+                <p className="text-xs font-bold text-white mb-1">Platform</p>
+                <a href="#features" className="text-[#777] text-xs hover:text-[#c49a4a] transition-colors">Features</a>
+                <a href="#pricing" className="text-[#777] text-xs hover:text-[#c49a4a] transition-colors">Pricing</a>
+                <a href="#how" className="text-[#777] text-xs hover:text-[#c49a4a] transition-colors">How It Works</a>
+              </div>
 
-                {/* Smartphone Display Screen */}
-                <div className="bg-[#12151B] rounded-[28px] p-4 space-y-4 border border-[rgba(212,175,106,0.15)] min-h-[380px] flex flex-col justify-between">
-                  {/* SMS Header */}
-                  <div className="flex items-center justify-between border-b border-[rgba(212,175,106,0.15)] pb-3">
-                    <div className="flex items-center space-x-2.5">
-                      <div className="w-8 h-8 rounded-full bg-gradient-to-tr from-[#D4AF6A] to-[#E7D3A4] flex items-center justify-center text-black font-black text-xs">
-                        FR
-                      </div>
-                      <div>
-                        <span className="text-xs font-extrabold text-white block">{simSender || 'FASREACH'}</span>
-                        <span className="text-[9px] text-emerald-400 font-semibold flex items-center gap-1">
-                          <span className="w-1.5 h-1.5 bg-emerald-400 rounded-full animate-ping" /> Delivered Just Now
-                        </span>
-                      </div>
-                    </div>
-                    <span className="bg-[#D4AF6A]/20 text-[#D4AF6A] border border-[#D4AF6A]/40 text-[9px] font-bold px-2 py-0.5 rounded-full">
-                      Verified Sender
-                    </span>
-                  </div>
+              <div className="flex flex-col gap-2">
+                <p className="text-xs font-bold text-white mb-1">Contact</p>
+                <a href="https://wa.me/233504706773" target="_blank" rel="noreferrer" className="text-[#777] text-xs hover:text-[#c49a4a] transition-colors">WhatsApp</a>
+                <a href="mailto:fasreachsupport@gmail.com" className="text-[#777] text-xs hover:text-[#c49a4a] transition-colors">Email</a>
+              </div>
 
-                  {/* Incoming Chat Message Bubble */}
-                  <div className="space-y-3 my-auto">
-                    <div className="bg-[#2A3038] border border-[rgba(212,175,106,0.25)] rounded-2xl rounded-tl-none p-3.5 shadow-lg space-y-1.5">
-                      <p className="text-xs text-white leading-relaxed font-medium">
-                        {simText || 'Type a sample message in the input box below...'}
-                      </p>
-                      <div className="flex justify-between items-center text-[9px] text-[#AEB4BC] pt-1">
-                        <span>{simText.length} chars • {Math.ceil(simText.length / 160) || 1} SMS unit</span>
-                        <span className="text-[#D4AF6A] font-bold">GHS {(Math.ceil(simText.length / 160) * 0.04).toFixed(2)}</span>
-                      </div>
-                    </div>
-
-                    {simSentSuccess && (
-                      <div className="bg-emerald-500/20 border border-emerald-500/40 rounded-xl p-2 text-center text-xs font-bold text-emerald-400 animate-in fade-in duration-300">
-                        ⚡ SMS Sent & Delivered in 0.8 seconds!
-                      </div>
-                    )}
-                  </div>
-
-                  {/* Interactive Test Input Controls */}
-                  <div className="space-y-2 pt-2 border-t border-[rgba(212,175,106,0.15)]">
-                    <input
-                      type="text"
-                      value={simText}
-                      onChange={(e) => setSimText(e.target.value)}
-                      placeholder="Type your message text here..."
-                      className="w-full bg-[#1E232B] border border-[rgba(212,175,106,0.3)] rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-[#D4AF6A]"
-                    />
-                    <button
-                      onClick={handleSimSend}
-                      disabled={simSending}
-                      className="w-full bg-gradient-to-r from-[#D4AF6A] to-[#B88E3E] hover:from-[#E7D3A4] hover:to-[#D4AF6A] text-black font-bold text-xs py-2 rounded-xl flex items-center justify-center space-x-1.5 shadow-md active:scale-95 transition-all cursor-pointer"
-                    >
-                      <Send className={`w-3.5 h-3.5 ${simSending ? 'animate-bounce' : ''}`} />
-                      <span>{simSending ? 'Dispatching...' : 'Test Send Sample SMS'}</span>
-                    </button>
-                  </div>
-                </div>
+              <div className="flex flex-col gap-2">
+                <p className="text-xs font-bold text-white mb-1">Legal</p>
+                <Link to="/privacy" className="text-[#777] text-xs hover:text-[#c49a4a] transition-colors">Privacy policy</Link>
+                <Link to="/terms" className="text-[#777] text-xs hover:text-[#c49a4a] transition-colors">Terms</Link>
               </div>
             </div>
           </div>
-        </div>
-      </section>
 
-      {/* 2. Key Features Section */}
-      <section id="features" className="py-20 bg-[#171A21] relative z-10">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-12">
-          <div className="text-center max-w-2xl mx-auto space-y-3">
-            <span className="text-xs font-bold text-[#D4AF6A] uppercase tracking-wider">Enterprise Messaging Suite</span>
-            <h2 className="text-3xl sm:text-4xl font-extrabold text-white">
-              Everything You Need to <span className="text-[#D4AF6A]">Connect & Engage</span>
-            </h2>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
-            <div className="bg-[#2A3038]/60 hover:bg-[#2A3038] border border-[rgba(212,175,106,0.2)] hover:border-[#D4AF6A] rounded-3xl p-6 space-y-3 transition-all group">
-              <div className="w-12 h-12 rounded-2xl bg-[#D4AF6A]/10 border border-[#D4AF6A]/30 flex items-center justify-center text-[#D4AF6A] group-hover:scale-110 transition-transform">
-                <Send className="w-6 h-6" />
-              </div>
-              <h3 className="text-base font-bold text-white">Bulk SMS Campaigns</h3>
-            </div>
-
-            <div className="bg-[#2A3038]/60 hover:bg-[#2A3038] border border-[rgba(212,175,106,0.2)] hover:border-[#D4AF6A] rounded-3xl p-6 space-y-3 transition-all group">
-              <div className="w-12 h-12 rounded-2xl bg-[#D4AF6A]/10 border border-[#D4AF6A]/30 flex items-center justify-center text-[#D4AF6A] group-hover:scale-110 transition-transform">
-                <Users className="w-6 h-6" />
-              </div>
-              <h3 className="text-base font-bold text-white">Excel & CSV Upload</h3>
-            </div>
-
-            <div className="bg-[#2A3038]/60 hover:bg-[#2A3038] border border-[rgba(212,175,106,0.2)] hover:border-[#D4AF6A] rounded-3xl p-6 space-y-3 transition-all group">
-              <div className="w-12 h-12 rounded-2xl bg-[#D4AF6A]/10 border border-[#D4AF6A]/30 flex items-center justify-center text-[#D4AF6A] group-hover:scale-110 transition-transform">
-                <Clock className="w-6 h-6" />
-              </div>
-              <h3 className="text-base font-bold text-white">Scheduled Dispatches</h3>
-            </div>
-
-            <div className="bg-[#2A3038]/60 hover:bg-[#2A3038] border border-[rgba(212,175,106,0.2)] hover:border-[#D4AF6A] rounded-3xl p-6 space-y-3 transition-all group">
-              <div className="w-12 h-12 rounded-2xl bg-[#D4AF6A]/10 border border-[#D4AF6A]/30 flex items-center justify-center text-[#D4AF6A] group-hover:scale-110 transition-transform">
-                <ShieldCheck className="w-6 h-6" />
-              </div>
-              <h3 className="text-base font-bold text-white">Custom Branded Sender IDs</h3>
-            </div>
-
-            <div className="bg-[#2A3038]/60 hover:bg-[#2A3038] border border-[rgba(212,175,106,0.2)] hover:border-[#D4AF6A] rounded-3xl p-6 space-y-3 transition-all group">
-              <div className="w-12 h-12 rounded-2xl bg-[#D4AF6A]/10 border border-[#D4AF6A]/30 flex items-center justify-center text-[#D4AF6A] group-hover:scale-110 transition-transform">
-                <Code2 className="w-6 h-6" />
-              </div>
-              <h3 className="text-base font-bold text-white">Developer REST API</h3>
-            </div>
-
-            <div className="bg-[#2A3038]/60 hover:bg-[#2A3038] border border-[rgba(212,175,106,0.2)] hover:border-[#D4AF6A] rounded-3xl p-6 space-y-3 transition-all group">
-              <div className="w-12 h-12 rounded-2xl bg-[#D4AF6A]/10 border border-[#D4AF6A]/30 flex items-center justify-center text-[#D4AF6A] group-hover:scale-110 transition-transform">
-                <Zap className="w-6 h-6" />
-              </div>
-              <h3 className="text-base font-bold text-white">Real-Time Delivery Receipts</h3>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      {/* 3. Interactive Pricing Calculator */}
-      <section id="pricing" className="py-20 bg-[#12151B] relative z-10">
-        <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 space-y-12">
-          <div className="text-center max-w-2xl mx-auto space-y-3">
-            <span className="text-xs font-bold text-[#D4AF6A] uppercase tracking-wider">Transparent & Fair Rates</span>
-            <h2 className="text-3xl sm:text-4xl font-extrabold text-white">
-              Calculate Your <span className="text-[#D4AF6A]">SMS Cost</span>
-            </h2>
-          </div>
-
-          <div className="bg-[#1E232B]/90 border-2 border-[rgba(212,175,106,0.3)] rounded-3xl p-6 sm:p-10 shadow-2xl space-y-8 backdrop-blur-xl">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-[rgba(212,175,106,0.15)] pb-6">
-              <div>
-                <span className="text-xs text-[#AEB4BC] font-semibold block">Select SMS Quantity:</span>
-                <span className="text-2xl sm:text-3xl font-black text-[#D4AF6A] font-mono">{calculatorUnits.toLocaleString()} SMS Messages</span>
-              </div>
-              {calculatorUnits >= 10000 && (
-                <span className="bg-amber-500/20 text-amber-400 border border-amber-500/40 text-xs font-bold px-3 py-1 rounded-full self-start sm:self-auto">
-                  🔥 Premium High-Volume Rate Included
-                </span>
-              )}
-            </div>
-
-            {/* Drag Slider */}
-            <div className="space-y-3">
-              <input
-                type="range"
-                min="500"
-                max="50000"
-                step="500"
-                value={calculatorUnits}
-                onChange={(e) => setCalculatorUnits(Number(e.target.value))}
-                className="w-full h-3 bg-[#2A3038] rounded-xl appearance-none cursor-pointer accent-[#D4AF6A] shadow-inner"
-              />
-
-              {/* Quick Select Presets */}
-              <div className="flex flex-wrap gap-2 pt-2">
-                {[1000, 5000, 10000, 25000, 50000].map((preset) => (
-                  <button
-                    key={preset}
-                    onClick={() => setCalculatorUnits(preset)}
-                    className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${
-                      calculatorUnits === preset
-                        ? 'bg-[#D4AF6A] text-black shadow-md'
-                        : 'bg-[#2A3038] text-[#AEB4BC] hover:text-white border border-[rgba(212,175,106,0.2)]'
-                    }`}
-                  >
-                    {preset.toLocaleString()} SMS
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            {/* Cost Breakdown Grid */}
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-4">
-              <div className="bg-[#2A3038]/80 p-4 rounded-2xl border border-[rgba(212,175,106,0.15)] text-center">
-                <span className="text-[11px] text-[#AEB4BC] block font-semibold">Rate Per SMS</span>
-                <span className="text-base font-extrabold text-white font-mono">GHS 0.04</span>
-              </div>
-              <div className="bg-[#2A3038]/80 p-4 rounded-2xl border border-[rgba(212,175,106,0.15)] text-center">
-                <span className="text-[11px] text-[#AEB4BC] block font-semibold">Total SMS Units</span>
-                <span className="text-base font-extrabold text-white font-mono">{calculatorUnits.toLocaleString()}</span>
-              </div>
-              <div className="bg-gradient-to-r from-[#D4AF6A] to-[#B88E3E] text-black p-4 rounded-2xl shadow-xl text-center">
-                <span className="text-[11px] font-bold block uppercase opacity-80">Total Cost</span>
-                <span className="text-2xl font-black font-mono">GHS {estimatedCost}</span>
-              </div>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      {/* 4. Supported Ghana Networks */}
-      <section id="networks" className="py-16 bg-[#171A21] border-y border-[rgba(212,175,106,0.15)] relative z-10">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-8">
-          <div className="text-center max-w-xl mx-auto space-y-2">
-            <h2 className="text-2xl sm:text-3xl font-extrabold text-white">
-              Instant Delivery Across <span className="text-[#D4AF6A]">All Ghana Networks</span>
-            </h2>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-6">
-            <div className="bg-[#2A3038]/80 border border-amber-500/30 p-5 rounded-2xl flex items-center space-x-4 shadow-lg">
-              <div className="w-12 h-12 bg-amber-500/20 text-amber-400 rounded-xl flex items-center justify-center font-black text-lg">
-                MTN
-              </div>
-              <div>
-                <h4 className="text-sm font-bold text-white">MTN Ghana</h4>
-                <p className="text-xs text-emerald-400 font-medium">99.9% Instant Delivery</p>
-              </div>
-            </div>
-
-            <div className="bg-[#2A3038]/80 border border-red-500/30 p-5 rounded-2xl flex items-center space-x-4 shadow-lg">
-              <div className="w-12 h-12 bg-red-500/20 text-red-400 rounded-xl flex items-center justify-center font-black text-lg">
-                TEL
-              </div>
-              <div>
-                <h4 className="text-sm font-bold text-white">Telecel Ghana</h4>
-                <p className="text-xs text-emerald-400 font-medium">Vodafone Sub-Second Route</p>
-              </div>
-            </div>
-
-            <div className="bg-[#2A3038]/80 border border-blue-500/30 p-5 rounded-2xl flex items-center space-x-4 shadow-lg">
-              <div className="w-12 h-12 bg-blue-500/20 text-blue-400 rounded-xl flex items-center justify-center font-black text-lg">
-                AT
-              </div>
-              <div>
-                <h4 className="text-sm font-bold text-white">AT Ghana</h4>
-                <p className="text-xs text-emerald-400 font-medium">AirtelTigo High Delivery</p>
-              </div>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      <section id="contact" className="py-16 bg-[#12151B] relative z-10">
-        <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="text-center space-y-3">
-            <h2 className="text-2xl sm:text-3xl font-extrabold text-white">
-              Get in <span className="text-[#D4AF6A]">Touch</span>
-            </h2>
-          </div>
-
-          <div className="pt-8 flex flex-wrap items-center justify-center gap-4">
-            {contactInfo.whatsapp && (
-              <a
-                href={`https://wa.me/${contactInfo.whatsapp?.replace(/[^0-9]/g, '')}`}
-                target="_blank"
-                rel="noreferrer"
-                className="w-full sm:w-auto bg-emerald-500/20 text-emerald-400 border border-emerald-500/40 px-6 py-3.5 rounded-2xl text-xs font-bold flex items-center justify-center space-x-2.5 hover:bg-emerald-500/30 transition-all shadow-lg"
-              >
-                <MessageCircle className="w-4 h-4" />
-                <span>WhatsApp Live Chat</span>
-              </a>
-            )}
-
-            {contactInfo.phone && (
-              <a
-                href={`tel:${contactInfo.phone}`}
-                className="w-full sm:w-auto bg-[#2A3038] text-white border border-[rgba(212,175,106,0.3)] px-6 py-3.5 rounded-2xl text-xs font-bold flex items-center justify-center space-x-2.5 hover:border-[#D4AF6A] transition-all shadow-lg"
-              >
-                <Phone className="w-4 h-4 text-[#D4AF6A]" />
-                <span>Call {contactInfo.phone}</span>
-              </a>
-            )}
-
-            {contactInfo.email && (
-              <a
-                href={`mailto:${contactInfo.email}`}
-                className="w-full sm:w-auto bg-[#2A3038] text-[#D4AF6A] border border-[rgba(212,175,106,0.3)] px-6 py-3.5 rounded-2xl text-xs font-bold flex items-center justify-center space-x-2.5 hover:border-[#D4AF6A] transition-all shadow-lg"
-              >
-                <Mail className="w-4 h-4" />
-                <span>{contactInfo.email}</span>
-              </a>
-            )}
-          </div>
-        </div>
-      </section>
-
-      {/* Footer */}
-      <footer className="bg-[#0D0F14] border-t border-[rgba(212,175,106,0.15)] py-10 text-xs text-[#AEB4BC] relative z-10">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col md:flex-row items-center justify-between gap-6">
-          <div className="flex items-center space-x-3">
-            <img src="/logo.jpg" alt="FasReach" className="w-9 h-9 rounded-xl object-cover border border-[#D4AF6A]/50" />
-            <div>
-              <span className="font-bold text-white block">FasReach Enterprise Platform</span>
-              <span className="text-[10px] text-[#AEB4BC] block">{contactInfo.address || 'Accra, Ghana'}</span>
-            </div>
-          </div>
-
-          {/* Social Links */}
-          <div className="flex items-center space-x-3 text-[#AEB4BC]">
-            {contactInfo.instagram && (
-              <a href={contactInfo.instagram} target="_blank" rel="noreferrer" className="hover:text-pink-400 transition-colors p-2.5 bg-[#1E232B] rounded-xl border border-[rgba(212,175,106,0.15)]">
-                <Instagram className="w-4 h-4" />
-              </a>
-            )}
-            {contactInfo.facebook && (
-              <a href={contactInfo.facebook} target="_blank" rel="noreferrer" className="hover:text-blue-400 transition-colors p-2.5 bg-[#1E232B] rounded-xl border border-[rgba(212,175,106,0.15)]">
-                <Facebook className="w-4 h-4" />
-              </a>
-            )}
-            {contactInfo.twitter && (
-              <a href={contactInfo.twitter} target="_blank" rel="noreferrer" className="hover:text-sky-400 transition-colors p-2.5 bg-[#1E232B] rounded-xl border border-[rgba(212,175,106,0.15)]">
-                <Twitter className="w-4 h-4" />
-              </a>
-            )}
-          </div>
-
-          <div className="flex space-x-6 text-[11px] font-semibold">
-            <a href="#features" className="hover:text-white transition-colors">Features</a>
-            <a href="#pricing" className="hover:text-white transition-colors">Pricing</a>
-            <Link to="/login" className="hover:text-white transition-colors">Sign In</Link>
-            <Link to="/register" className="text-[#D4AF6A] font-bold hover:underline">Get Started</Link>
+          <div className="border-t border-[#222] mt-12 pt-6 flex flex-col sm:flex-row justify-between items-center gap-3 text-[10px] text-[#666]">
+            <span>© Copyright {new Date().getFullYear()} | FasReach. | All rights reserved.</span>
+            <span>Accra Ghana 🇬🇭</span>
           </div>
         </div>
       </footer>

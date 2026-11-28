@@ -6,6 +6,8 @@ import { Toaster } from 'react-hot-toast';
 // Layout & Public Landing
 import DashboardLayout from './components/layout/DashboardLayout';
 import LandingPage from './pages/LandingPage';
+import PrivacyPolicy from './pages/PrivacyPolicy';
+import TermsAndConditions from './pages/TermsAndConditions';
 import ProductHub from './pages/ProductHub';
 
 // Auth Pages
@@ -151,6 +153,10 @@ export default function App() {
         <Routes>
           {/* Public Landing Page & Subdomain Router */}
           <Route path="/" element={<SubdomainRootHandler />} />
+          <Route path="/privacy" element={<PrivacyPolicy />} />
+          <Route path="/privacy.html" element={<PrivacyPolicy />} />
+          <Route path="/terms" element={<TermsAndConditions />} />
+          <Route path="/terms.html" element={<TermsAndConditions />} />
 
           {/* Public Auth Routes */}
           <Route path="/login" element={<Login />} />
