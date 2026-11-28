@@ -500,3 +500,59 @@ exports.setOtpSetting = async (req, res, next) => {
     next(error);
   }
 };
+
+// @desc    Get Current SMS Unit Pricing
+// @route   GET /api/admin/sms-pricing
+exports.getSmsPricing = async (req, res, next) => {
+  try {
+    let setting = await SystemSetting.findOne({ key: 'SMS_UNIT_RATE' });
+    if (!setting) {
+      setting = await SystemSetting.create({
+        key: 'SMS_UNIT_RATE',
+        value: 0.04,
+        description: 'Price per standard SMS unit in GHS',
+      });
+    }
+    res.status(200).json({
+      success: true,
+      data: { ratePerUnit: Number(setting.value) },
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+// @desc    Update SMS Unit Pricing
+// @route   POST /api/admin/sms-pricing
+exports.setSmsPricing = async (req, res, next) => {
+  try {
+    const { ratePerUnit } = req.body;
+    const numRate = Number(ratePerUnit);
+    if (isNaN(numRate) || numRate <= 0) {
+      return res.status(400).json({
+        success: false,
+        message: 'Invalid rate. Please provide a valid positive number for price per unit.',
+      });
+    }
+
+    const setting = await SystemSetting.findOneAndUpdate(
+      { key: 'SMS_UNIT_RATE' },
+      { value: Number(numRate.toFixed(4)), description: 'Price per standard SMS unit in GHS' },
+      { new: true, upsert: true }
+    );
+
+    await AuditLog.create({
+      userId: req.user._id,
+      action: 'UPDATE_SMS_PRICING',
+      details: `Admin changed SMS unit rate to GHS ${setting.value}`,
+    });
+
+    res.status(200).json({
+      success: true,
+      message: `SMS Unit Price updated to GHS ${setting.value} per unit!`,
+      data: { ratePerUnit: Number(setting.value) },
+    });
+  } catch (error) {
+    next(error);
+  }
+};

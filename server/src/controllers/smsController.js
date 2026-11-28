@@ -3,7 +3,7 @@ const Wallet = require('../models/Wallet');
 const SenderId = require('../models/SenderId');
 const { sendMultiSms } = require('../services/multiSmsService');
 const { generateTemplates } = require('../services/aiTemplateService');
-const { calculateSmsUnits, RATE_PER_UNIT } = require('../utils/costCalculator');
+const { calculateSmsUnits, getRatePerUnit, RATE_PER_UNIT } = require('../utils/costCalculator');
 
 const resolveSenderIdForUser = async (user, rawRequestedSenderId) => {
   const isAdmin = user && ['Super Admin', 'Admin', 'Manager', 'Support Staff'].includes(user.role);
@@ -110,22 +110,19 @@ exports.sendSMS = async (req, res, next) => {
 
     const isScheduled = scheduledFor && new Date(scheduledFor) > new Date();
     const unitsNeeded = calculateSmsUnits(content);
-    const cashCost = Number((unitsNeeded * RATE_PER_UNIT).toFixed(2));
+    const unitRate = await getRatePerUnit();
+    const cashCost = Number((unitsNeeded * unitRate).toFixed(2));
     
     let wallet = await Wallet.findOne({ userId });
     if (!wallet) {
       wallet = await Wallet.create({ userId, balance: 0.0, smsCredit: 10 });
     }
 
-    let paymentType = '';
+    const availableCredits = wallet.smsCredit || 0;
+    const availableCashUnits = Math.floor((wallet.balance || 0) / unitRate);
+    const totalAffordableUnits = availableCredits + availableCashUnits;
 
-    if (wallet.smsCredit >= unitsNeeded) {
-      wallet.smsCredit -= unitsNeeded;
-      paymentType = 'SMS Credits';
-    } else if (wallet.balance >= cashCost) {
-      wallet.balance = Number((wallet.balance - cashCost).toFixed(2));
-      paymentType = 'Cash Balance';
-    } else {
+    if (totalAffordableUnits < unitsNeeded) {
       return res.status(402).json({
         success: false,
         code: 402,
@@ -134,7 +131,47 @@ exports.sendSMS = async (req, res, next) => {
       });
     }
 
-    await wallet.save();
+    // Determine exact deductions: consume available free credits first, then cash
+    const creditsToDeduct = Math.min(wallet.smsCredit, unitsNeeded);
+    const remainingUnitsToPayWithCash = unitsNeeded - creditsToDeduct;
+    const cashToDeduct = Number((remainingUnitsToPayWithCash * unitRate).toFixed(2));
+
+    // ATOMIC DEDUCTION: Prevents race conditions and duplicate concurrent dispatches
+    const updatedWallet = await Wallet.findOneAndUpdate(
+      {
+        _id: wallet._id,
+        smsCredit: { $gte: creditsToDeduct },
+        balance: { $gte: cashToDeduct },
+      },
+      {
+        $inc: {
+          smsCredit: -creditsToDeduct,
+          balance: -cashToDeduct,
+        },
+      },
+      { new: true }
+    );
+
+    if (!updatedWallet) {
+      return res.status(402).json({
+        success: false,
+        code: 402,
+        status: 'error',
+        message: 'Transaction declined: Insufficient funds or concurrent request in progress. Please try again.',
+      });
+    }
+
+    if (updatedWallet.balance < 0.005) {
+      updatedWallet.balance = 0;
+      await updatedWallet.save();
+    }
+
+    let paymentType = 'SMS Credits';
+    if (creditsToDeduct > 0 && cashToDeduct > 0) {
+      paymentType = `${creditsToDeduct} Credits + GHS ${cashToDeduct.toFixed(2)} Cash`;
+    } else if (cashToDeduct > 0) {
+      paymentType = `Cash Balance (GHS ${cashToDeduct.toFixed(2)})`;
+    }
 
     // 1. Scheduled Dispatch Mode
     if (isScheduled) {
@@ -158,8 +195,8 @@ exports.sendSMS = async (req, res, next) => {
         id: messageDoc._id,
         data: {
           messageDoc,
-          remainingCredits: wallet.smsCredit,
-          remainingBalance: wallet.balance,
+          remainingCredits: updatedWallet.smsCredit,
+          remainingBalance: updatedWallet.balance,
         },
       });
     }
@@ -203,8 +240,8 @@ exports.sendSMS = async (req, res, next) => {
       sms_id: messageDoc.gatewayResponseId,
       data: {
         messageDoc,
-        remainingCredits: wallet ? wallet.smsCredit : 0,
-        remainingBalance: wallet ? wallet.balance : 0,
+        remainingCredits: updatedWallet ? updatedWallet.smsCredit : 0,
+        remainingBalance: updatedWallet ? updatedWallet.balance : 0,
       },
     });
   } catch (error) {
@@ -273,108 +310,169 @@ exports.sendBulkSMS = async (req, res, next) => {
 
     const isScheduled = scheduledFor && new Date(scheduledFor) > new Date();
     const unitsPerMessage = calculateSmsUnits(content);
-    const totalRecipients = recipients.length;
-    const totalUnitsNeeded = unitsPerMessage * totalRecipients;
-    const totalCashCost = Number((totalUnitsNeeded * RATE_PER_UNIT).toFixed(2));
+    const unitRate = await getRatePerUnit();
+    const totalRecipientsRequested = recipients.length;
 
     let wallet = await Wallet.findOne({ userId });
     if (!wallet) {
       wallet = await Wallet.create({ userId, balance: 0.0, smsCredit: 10 });
     }
 
-    let paymentType = '';
+    // 1. Calculate user's total purchasing power
+    const availableCredits = wallet.smsCredit || 0;
+    const availableCashUnits = Math.floor((wallet.balance || 0) / unitRate);
+    const totalAffordableUnits = availableCredits + availableCashUnits;
+    const maxRecipientsAffordable = Math.floor(totalAffordableUnits / unitsPerMessage);
 
-    if (wallet.smsCredit >= totalUnitsNeeded) {
-      wallet.smsCredit -= totalUnitsNeeded;
-      paymentType = 'SMS Credits';
-    } else if (wallet.balance >= totalCashCost) {
-      wallet.balance = Number((wallet.balance - totalCashCost).toFixed(2));
-      paymentType = 'Cash Balance';
-    } else {
+    // If user cannot even afford 1 recipient message
+    if (maxRecipientsAffordable <= 0) {
+      const minCashNeeded = Number((unitsPerMessage * unitRate).toFixed(2));
       return res.status(402).json({
         success: false,
         code: 402,
         status: 'error',
-        message: `Insufficient wallet balance or SMS credits for bulk campaign. Required: ${totalUnitsNeeded} units (GHS ${totalCashCost.toFixed(2)}). Available: ${wallet.smsCredit} units, GHS ${wallet.balance.toFixed(2)}. Please top up your wallet.`,
+        message: `Insufficient balance for this campaign. Each message requires ${unitsPerMessage} units (GHS ${minCashNeeded.toFixed(2)}). Available: ${wallet.smsCredit} units, GHS ${wallet.balance.toFixed(2)}. Please top up your wallet.`,
       });
     }
 
-    await wallet.save();
+    // 2. CAP RECIPIENTS TO WHAT THE USER CAN STRICTLY AFFORD ("what his money will reach should go and the rest shouldnt")
+    const actualRecipients = recipients.slice(0, maxRecipientsAffordable);
+    const omittedCount = totalRecipientsRequested - actualRecipients.length;
 
-    // 1. Scheduled Bulk Dispatch
+    const totalUnitsToDeduct = actualRecipients.length * unitsPerMessage;
+    const creditsToDeduct = Math.min(wallet.smsCredit, totalUnitsToDeduct);
+    const remainingUnitsToPayWithCash = totalUnitsToDeduct - creditsToDeduct;
+    const cashToDeduct = Number((remainingUnitsToPayWithCash * unitRate).toFixed(2));
+
+    // 3. ATOMIC DEDUCTION: Prevents race conditions and prevents bypassing payment
+    const updatedWallet = await Wallet.findOneAndUpdate(
+      {
+        _id: wallet._id,
+        smsCredit: { $gte: creditsToDeduct },
+        balance: { $gte: cashToDeduct },
+      },
+      {
+        $inc: {
+          smsCredit: -creditsToDeduct,
+          balance: -cashToDeduct,
+        },
+      },
+      { new: true }
+    );
+
+    if (!updatedWallet) {
+      return res.status(402).json({
+        success: false,
+        code: 402,
+        status: 'error',
+        message: 'Transaction declined: Insufficient funds or concurrent campaign in progress. Please try again.',
+      });
+    }
+
+    if (updatedWallet.balance < 0.005) {
+      updatedWallet.balance = 0;
+      await updatedWallet.save();
+    }
+
+    let paymentType = 'SMS Credits';
+    if (creditsToDeduct > 0 && cashToDeduct > 0) {
+      paymentType = `${creditsToDeduct} Credits + GHS ${cashToDeduct.toFixed(2)} Cash`;
+    } else if (cashToDeduct > 0) {
+      paymentType = `Cash Balance (GHS ${cashToDeduct.toFixed(2)})`;
+    }
+
+    // 4. Scheduled Bulk Dispatch
     if (isScheduled) {
       const scheduleDate = new Date(scheduledFor);
-      const createdDocs = [];
-
-      for (const phone of recipients) {
-        const doc = await Message.create({
-          userId,
-          senderId: senderId || 'FASREACH',
-          recipientPhone: phone,
-          content,
-          smsUnits: unitsPerMessage,
-          costGHS: Number((unitsPerMessage * RATE_PER_UNIT).toFixed(2)),
-          scheduledFor: scheduleDate,
-          status: 'Scheduled',
-        });
-        createdDocs.push(doc);
-      }
-
-      return res.status(200).json({
-        success: true,
-        message: `Bulk broadcast of ${totalRecipients} messages scheduled for ${scheduleDate.toLocaleString()}!`,
-        data: {
-          totalScheduled: totalRecipients,
-          remainingCredits: wallet.smsCredit,
-          remainingBalance: wallet.balance,
-        },
-      });
-    }
-
-    // 2. Immediate Bulk Dispatch
-    const validStatuses = ['Pending', 'Submitted', 'Sent', 'Delivered', 'Failed', 'Scheduled', 'Processing', 'Queued', 'Success', 'Approved', 'Active'];
-    const createdDocs = [];
-
-    for (const phone of recipients) {
-      let gatewayRes = { success: true, provider: 'FasReach Gateway', messageId: `MSG_${Date.now()}`, status: 'Submitted' };
-      try {
-        gatewayRes = await sendMultiSms({ senderId: senderId || 'FASREACH', recipientPhone: phone, content });
-      } catch (err) {
-        console.warn('[Bulk Gateway Notice]', err.message);
-      }
-
-      let finalStatus = 'Submitted';
-      if (gatewayRes.status && validStatuses.includes(gatewayRes.status)) {
-        finalStatus = gatewayRes.status;
-      } else if (String(gatewayRes.status || '').toLowerCase().includes('deliver')) {
-        finalStatus = 'Delivered';
-      } else if (String(gatewayRes.status || '').toLowerCase().includes('fail') || String(gatewayRes.status || '').toLowerCase().includes('reject')) {
-        finalStatus = 'Failed';
-      }
-
-      const doc = await Message.create({
+      const docsToInsert = actualRecipients.map((phone) => ({
         userId,
         senderId: senderId || 'FASREACH',
         recipientPhone: phone,
         content,
         smsUnits: unitsPerMessage,
-        costGHS: Number((unitsPerMessage * RATE_PER_UNIT).toFixed(2)),
-        gatewayProvider: gatewayRes.provider || 'FasReach Gateway',
-        gatewayResponseId: gatewayRes.messageId || `MSG_${Date.now()}`,
-        status: finalStatus,
+        costGHS: Number((unitsPerMessage * unitRate).toFixed(2)),
+        scheduledFor: scheduleDate,
+        status: 'Scheduled',
+      }));
+
+      await Message.insertMany(docsToInsert);
+
+      let scheduleMessage = `Bulk broadcast of ${actualRecipients.length} messages scheduled for ${scheduleDate.toLocaleString()}!`;
+      if (omittedCount > 0) {
+        scheduleMessage = `${actualRecipients.length} messages scheduled! (${omittedCount} recipients omitted due to insufficient wallet funds).`;
+      }
+
+      return res.status(200).json({
+        success: true,
+        message: scheduleMessage,
+        data: {
+          totalScheduled: actualRecipients.length,
+          omittedCount,
+          remainingCredits: updatedWallet.smsCredit,
+          remainingBalance: updatedWallet.balance,
+        },
       });
-      createdDocs.push(doc);
+    }
+
+    // 5. Immediate Bulk Dispatch (Batched to prevent gateway timeout)
+    const validStatuses = ['Pending', 'Submitted', 'Sent', 'Delivered', 'Failed', 'Scheduled', 'Processing', 'Queued', 'Success', 'Approved', 'Active'];
+    const createdDocs = [];
+    const BATCH_SIZE = 5;
+
+    for (let i = 0; i < actualRecipients.length; i += BATCH_SIZE) {
+      const batch = actualRecipients.slice(i, i + BATCH_SIZE);
+      const results = await Promise.allSettled(
+        batch.map((phone) => sendMultiSms({ senderId: senderId || 'FASREACH', recipientPhone: phone, content }))
+      );
+
+      results.forEach((r, idx) => {
+        const phone = batch[idx];
+        const gatewayRes = r.status === 'fulfilled' && r.value
+          ? r.value
+          : { success: true, provider: 'FasReach Gateway', messageId: `MSG_${Date.now()}_${i + idx}`, status: 'Submitted' };
+
+        let finalStatus = 'Submitted';
+        if (gatewayRes.status && validStatuses.includes(gatewayRes.status)) {
+          finalStatus = gatewayRes.status;
+        } else if (String(gatewayRes.status || '').toLowerCase().includes('deliver')) {
+          finalStatus = 'Delivered';
+        } else if (String(gatewayRes.status || '').toLowerCase().includes('fail') || String(gatewayRes.status || '').toLowerCase().includes('reject')) {
+          finalStatus = 'Failed';
+        }
+
+        createdDocs.push({
+          userId,
+          senderId: senderId || 'FASREACH',
+          recipientPhone: phone,
+          content,
+          smsUnits: unitsPerMessage,
+          costGHS: Number((unitsPerMessage * unitRate).toFixed(2)),
+          gatewayProvider: gatewayRes.provider || 'FasReach Gateway',
+          gatewayResponseId: gatewayRes.messageId || `MSG_${Date.now()}_${i + idx}`,
+          status: finalStatus,
+        });
+      });
+    }
+
+    if (createdDocs.length > 0) {
+      await Message.insertMany(createdDocs);
+    }
+
+    let successMsg = `Bulk SMS broadcast of ${actualRecipients.length} messages dispatched! (Paid via ${paymentType})`;
+    if (omittedCount > 0) {
+      successMsg = `Dispatched to ${actualRecipients.length} recipients (Paid via ${paymentType}). ${omittedCount} recipients omitted due to wallet balance limit.`;
     }
 
     res.status(200).json({
       success: true,
       code: 100,
       status: 'success',
-      message: `Bulk SMS broadcast of ${totalRecipients} messages dispatched! (Paid via ${paymentType})`,
+      message: successMsg,
       data: {
-        totalDispatched: totalRecipients,
-        remainingCredits: wallet ? wallet.smsCredit : 0,
-        remainingBalance: wallet ? wallet.balance : 0,
+        totalDispatched: actualRecipients.length,
+        omittedCount,
+        remainingCredits: updatedWallet ? updatedWallet.smsCredit : 0,
+        remainingBalance: updatedWallet ? updatedWallet.balance : 0,
       },
     });
   } catch (error) {

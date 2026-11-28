@@ -1,12 +1,14 @@
 import React, { useState, useEffect } from 'react';
 import API from '../../services/api';
 import toast from 'react-hot-toast';
-import { Sliders, Power, Ticket, Plus, Trash2, CheckCircle2, Phone, Mail, Instagram, Facebook, Twitter, MapPin, MessageCircle, Save, ShieldCheck, Sparkles } from 'lucide-react';
+import { Sliders, Power, Ticket, Plus, Trash2, CheckCircle2, Phone, Mail, Instagram, Facebook, Twitter, MapPin, MessageCircle, Save, ShieldCheck, Sparkles, Coins } from 'lucide-react';
 
 export default function AdminSystemSettings() {
   const [maintenance, setMaintenance] = useState(false);
   const [otpMethod, setOtpMethod] = useState('EMAIL');
   const [savingOtp, setSavingOtp] = useState(false);
+  const [unitRate, setUnitRate] = useState(0.04);
+  const [savingRate, setSavingRate] = useState(false);
   const [coupons, setCoupons] = useState([]);
   const [newCoupon, setNewCoupon] = useState({ code: '', bonusUnits: 100, maxUses: 50 });
   const [loadingCoupon, setLoadingCoupon] = useState(false);
@@ -26,7 +28,39 @@ export default function AdminSystemSettings() {
     fetchCoupons();
     fetchContactSettings();
     fetchOtpSetting();
+    fetchSmsPricing();
   }, []);
+
+  const fetchSmsPricing = async () => {
+    try {
+      const res = await API.get('/admin/sms-pricing');
+      if (res.data.success && res.data.data?.ratePerUnit) {
+        setUnitRate(res.data.data.ratePerUnit);
+      }
+    } catch (err) {
+      console.error('Failed to load SMS pricing', err);
+    }
+  };
+
+  const handleSavePricing = async (e) => {
+    e.preventDefault();
+    if (!unitRate || Number(unitRate) <= 0) {
+      toast.error('Please enter a valid price per unit');
+      return;
+    }
+    setSavingRate(true);
+    try {
+      const res = await API.post('/admin/sms-pricing', { ratePerUnit: Number(unitRate) });
+      if (res.data.success) {
+        toast.success(res.data.message || 'SMS unit price updated live!');
+        setUnitRate(res.data.data.ratePerUnit);
+      }
+    } catch (err) {
+      toast.error('Failed to update SMS unit pricing');
+    } finally {
+      setSavingRate(false);
+    }
+  };
 
   const fetchOtpSetting = async () => {
     try {
@@ -259,7 +293,78 @@ export default function AdminSystemSettings() {
         </div>
       </div>
 
-      {/* 3. Official Support Channels & Social Media Handles */}
+      {/* 3. SMS Unit Pricing & Real-Time Billing Rate */}
+      <div className="bg-[#2A3038]/70 backdrop-blur-md border border-[rgba(212,175,106,0.2)] rounded-3xl p-6 shadow-2xl space-y-4">
+        <div>
+          <div className="flex items-center justify-between">
+            <h3 className="text-sm font-bold text-white flex items-center gap-2">
+              <Coins className="w-4 h-4 text-[#D4AF6A]" /> SMS Unit Rate & Platform Pricing (GHS)
+            </h3>
+            <span className="text-[11px] font-semibold text-emerald-400 bg-emerald-500/10 border border-emerald-500/20 px-2.5 py-0.5 rounded-full">
+              Live Rate: GHS {Number(unitRate).toFixed(4)} / Unit
+            </span>
+          </div>
+          <p className="text-xs text-[#AEB4BC] mt-1">
+            Set the exact price in Ghana Cedis (GHS) charged per SMS unit across the entire system. All wallet deductions for single dispatches, bulk broadcasts, and credit conversions will strictly follow this rate.
+          </p>
+        </div>
+
+        <form onSubmit={handleSavePricing} className="flex flex-col sm:flex-row items-stretch sm:items-end gap-3 pt-1">
+          <div className="flex-1">
+            <label className="block text-xs font-semibold text-[#AEB4BC] mb-1">
+              Price per Standard SMS Unit (GHS)
+            </label>
+            <div className="relative">
+              <span className="absolute left-3.5 top-2.5 text-xs font-bold text-[#D4AF6A]">GHS</span>
+              <input
+                type="number"
+                step="0.001"
+                min="0.001"
+                required
+                value={unitRate}
+                onChange={(e) => setUnitRate(e.target.value)}
+                placeholder="0.04"
+                className="w-full bg-[#1E232B] border border-[rgba(212,175,106,0.2)] rounded-xl pl-12 pr-4 py-2.5 text-xs text-white font-mono font-bold focus:outline-none focus:border-[#D4AF6A]"
+              />
+            </div>
+          </div>
+
+          <button
+            type="submit"
+            disabled={savingRate}
+            className="bg-gradient-to-r from-[#D4AF6A] to-[#B88E3E] hover:from-[#E7D3A4] hover:to-[#D4AF6A] text-black font-bold text-xs px-5 py-2.5 rounded-xl flex items-center justify-center space-x-2 shrink-0 transition-all cursor-pointer disabled:opacity-50"
+          >
+            <Save className="w-4 h-4" />
+            <span>{savingRate ? 'Saving Rate...' : 'Save Unit Price'}</span>
+          </button>
+        </form>
+
+        {/* Live Calculation Preview Pills */}
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-2">
+          <div className="bg-[#1E232B] border border-[rgba(212,175,106,0.15)] rounded-xl p-3 text-center">
+            <span className="text-[10px] text-[#AEB4BC] uppercase tracking-wider block">GHS 20.00 Deposit</span>
+            <span className="text-xs font-bold text-[#D4AF6A] mt-0.5 block">
+              {unitRate > 0 ? Math.floor(20 / Number(unitRate)).toLocaleString() : 0} SMS Units
+            </span>
+          </div>
+
+          <div className="bg-[#1E232B] border border-[rgba(212,175,106,0.15)] rounded-xl p-3 text-center">
+            <span className="text-[10px] text-[#AEB4BC] uppercase tracking-wider block">GHS 40.00 Deposit</span>
+            <span className="text-xs font-bold text-emerald-400 mt-0.5 block">
+              {unitRate > 0 ? Math.floor(40 / Number(unitRate)).toLocaleString() : 0} SMS Units
+            </span>
+          </div>
+
+          <div className="bg-[#1E232B] border border-[rgba(212,175,106,0.15)] rounded-xl p-3 text-center">
+            <span className="text-[10px] text-[#AEB4BC] uppercase tracking-wider block">GHS 100.00 Deposit</span>
+            <span className="text-xs font-bold text-[#D4AF6A] mt-0.5 block">
+              {unitRate > 0 ? Math.floor(100 / Number(unitRate)).toLocaleString() : 0} SMS Units
+            </span>
+          </div>
+        </div>
+      </div>
+
+      {/* 4. Official Support Channels & Social Media Handles */}
       <div className="bg-[#2A3038]/70 backdrop-blur-md border border-[rgba(212,175,106,0.2)] rounded-3xl p-6 shadow-2xl space-y-4">
         <div>
           <h3 className="text-sm font-bold text-white flex items-center gap-2">

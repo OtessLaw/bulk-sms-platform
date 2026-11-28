@@ -1,4 +1,27 @@
-const RATE_PER_UNIT = 0.04; // 0.04 GHS per unit
+const SystemSetting = require('../models/SystemSetting');
+
+const DEFAULT_RATE_PER_UNIT = 0.04; // 0.04 GHS default fallback
+let cachedRate = DEFAULT_RATE_PER_UNIT;
+let lastCacheTime = 0;
+
+const getRatePerUnit = async () => {
+  const now = Date.now();
+  if (now - lastCacheTime < 5000) {
+    return cachedRate;
+  }
+  try {
+    const setting = await SystemSetting.findOne({ key: 'SMS_UNIT_RATE' });
+    if (setting && !isNaN(Number(setting.value)) && Number(setting.value) > 0) {
+      cachedRate = Number(Number(setting.value).toFixed(4));
+    } else {
+      cachedRate = DEFAULT_RATE_PER_UNIT;
+    }
+  } catch (err) {
+    cachedRate = DEFAULT_RATE_PER_UNIT;
+  }
+  lastCacheTime = now;
+  return cachedRate;
+};
 
 const hasEmojiOrUnicode = (text) => {
   if (!text) return false;
@@ -19,7 +42,8 @@ const calculateSmsUnits = (content) => {
 };
 
 module.exports = {
-  RATE_PER_UNIT,
+  RATE_PER_UNIT: DEFAULT_RATE_PER_UNIT,
+  getRatePerUnit,
   hasEmojiOrUnicode,
   calculateSmsUnits,
 };

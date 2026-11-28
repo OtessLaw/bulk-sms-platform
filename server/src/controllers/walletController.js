@@ -1,7 +1,7 @@
 const Wallet = require('../models/Wallet');
 const Transaction = require('../models/Transaction');
 const PaystackService = require('../services/paystackService');
-const { RATE_PER_UNIT } = require('../utils/costCalculator');
+const { getRatePerUnit, RATE_PER_UNIT } = require('../utils/costCalculator');
 
 // @desc    Get Wallet Balance & Ledger
 // @route   GET /api/wallet
@@ -12,6 +12,8 @@ exports.getWallet = async (req, res, next) => {
       wallet = await Wallet.create({ userId: req.user._id, balance: 0.0, smsCredit: 10 });
     }
 
+    const ratePerUnit = await getRatePerUnit();
+
     const transactions = await Transaction.find({ userId: req.user._id })
       .sort({ createdAt: -1 })
       .limit(25);
@@ -21,7 +23,7 @@ exports.getWallet = async (req, res, next) => {
       data: {
         wallet,
         transactions,
-        ratePerUnit: RATE_PER_UNIT,
+        ratePerUnit,
       },
     });
   } catch (error) {
@@ -144,20 +146,27 @@ exports.buyCreditsFromBalance = async (req, res, next) => {
       return res.status(400).json({ success: false, message: 'Minimum purchase is 1 GHS' });
     }
 
-    const wallet = await Wallet.findOne({ userId });
-    if (!wallet || wallet.balance < cashAmount) {
+    const ratePerUnit = await getRatePerUnit();
+    const smsUnitsToAdd = Math.floor(cashAmount / ratePerUnit);
+
+    // Atomically deduct cash balance and credit SMS units
+    const updatedWallet = await Wallet.findOneAndUpdate(
+      { userId, balance: { $gte: cashAmount } },
+      { $inc: { balance: -cashAmount, smsCredit: smsUnitsToAdd } },
+      { new: true }
+    );
+
+    if (!updatedWallet) {
       return res.status(400).json({
         success: false,
-        message: `Insufficient cash balance. Available: GHS ${wallet?.balance?.toFixed(2) || '0.00'}.`,
+        message: 'Insufficient cash balance or concurrent transaction in progress.',
       });
     }
 
-    const smsUnitsToAdd = Math.floor(cashAmount / RATE_PER_UNIT);
-
-    // Deduct cash and credit SMS units
-    wallet.balance = Number((wallet.balance - cashAmount).toFixed(2));
-    wallet.smsCredit += smsUnitsToAdd;
-    await wallet.save();
+    if (updatedWallet.balance < 0.005) {
+      updatedWallet.balance = 0;
+      await updatedWallet.save();
+    }
 
     await Transaction.create({
       userId,
@@ -166,13 +175,13 @@ exports.buyCreditsFromBalance = async (req, res, next) => {
       type: 'SMS Purchase',
       status: 'Successful',
       unitsAdded: smsUnitsToAdd,
-      description: `Converted GHS ${cashAmount.toFixed(2)} cash balance into ${smsUnitsToAdd} SMS units`,
+      description: `Converted GHS ${cashAmount.toFixed(2)} cash balance into ${smsUnitsToAdd} SMS units (@ GHS ${ratePerUnit}/unit)`,
     });
 
     res.status(200).json({
       success: true,
       message: `Purchased ${smsUnitsToAdd} SMS units for GHS ${cashAmount.toFixed(2)}!`,
-      data: wallet,
+      data: updatedWallet,
     });
   } catch (error) {
     next(error);
