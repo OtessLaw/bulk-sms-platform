@@ -34,6 +34,7 @@ import HelpCenter from './pages/HelpCenter';
 
 // Super Admin Pages
 import AdminDashboard from './pages/admin/AdminDashboard';
+import AdminDeliveryReports from './pages/admin/AdminDeliveryReports';
 import AdminUsers from './pages/admin/AdminUsers';
 import AdminSenderIDs from './pages/admin/AdminSenderIDs';
 import AdminStaff from './pages/admin/AdminStaff';
@@ -277,6 +278,14 @@ export default function App() {
             element={
               <ProtectedRoute requireAdmin={true}>
                 <AdminDashboard />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/admin/delivery-reports"
+            element={
+              <ProtectedRoute requireAdmin={true}>
+                <AdminDeliveryReports />
               </ProtectedRoute>
             }
           />

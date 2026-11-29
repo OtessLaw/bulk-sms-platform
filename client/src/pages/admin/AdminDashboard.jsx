@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { Link } from 'react-router-dom';
 import API from '../../services/api';
 import toast from 'react-hot-toast';
 import { ShieldAlert, Users, Wallet, Send, TrendingUp, Activity, RefreshCw, ShieldCheck, Mail, Phone, Sparkles } from 'lucide-react';
@@ -169,11 +170,17 @@ export default function AdminDashboard() {
           <span className="text-xs text-[#AEB4BC] mt-2 block">User Balances Combined</span>
         </div>
 
-        <div className="bg-[#2A3038]/70 backdrop-blur-md border border-[#D4AF6A]/30 rounded-3xl p-6 shadow-2xl">
-          <span className="text-xs font-semibold text-[#AEB4BC] uppercase tracking-wider block mb-2">Total SMS Dispatched</span>
+        <Link
+          to="/admin/delivery-reports"
+          className="bg-[#2A3038]/70 hover:bg-[#2A3038] hover:border-[#D4AF6A] transition-all backdrop-blur-md border border-[#D4AF6A]/30 rounded-3xl p-6 shadow-2xl block group cursor-pointer"
+        >
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-semibold text-[#AEB4BC] uppercase tracking-wider block mb-2">Total SMS Dispatched</span>
+            <span className="text-[10px] text-[#D4AF6A] group-hover:underline font-bold">View Delivery Logs →</span>
+          </div>
           <div className="text-3xl font-extrabold text-white">{stats?.totalSMS || 0}</div>
-          <span className="text-xs text-emerald-400 mt-2 block">Multi-Gateway Active</span>
-        </div>
+          <span className="text-xs text-emerald-400 mt-2 block">Multi-Gateway Live Reports</span>
+        </Link>
       </div>
     </div>
   );

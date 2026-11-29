@@ -58,6 +58,7 @@ export default function Sidebar({ mobileOpen, onCloseMobile }) {
 
   const adminLinks = [
     { name: 'Admin Overview', path: '/admin', icon: LayoutDashboard },
+    { name: 'Delivery Reports', path: '/admin/delivery-reports', icon: FileBarChart2 },
     { name: 'User Management', path: '/admin/users', icon: Users },
     { name: 'Sender ID Queue', path: '/admin/sender-ids', icon: ShieldCheck },
     { name: 'AI Support RAG Engine', path: '/admin/ai-management', icon: Bot },

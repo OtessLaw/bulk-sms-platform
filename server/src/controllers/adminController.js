@@ -556,3 +556,85 @@ exports.setSmsPricing = async (req, res, next) => {
     next(error);
   }
 };
+
+// @desc    Get All Platform Delivery Reports with Filtering, Grouping & Live Sync (Admin)
+// @route   GET /api/admin/delivery-reports
+exports.getAdminDeliveryReports = async (req, res, next) => {
+  try {
+    const { status, senderId, search, page = 1, limit = 50 } = req.query;
+    const pageNum = Math.max(1, parseInt(page, 10) || 1);
+    const limitNum = Math.min(200, Math.max(10, parseInt(limit, 10) || 50));
+    const skip = (pageNum - 1) * limitNum;
+
+    const query = {};
+
+    // Filter by normalized status group if provided
+    if (status && status !== 'All') {
+      if (status === 'Delivered') {
+        query.status = { $in: ['Delivered', 'Success', 'Approved'] };
+      } else if (status === 'Pending') {
+        query.status = { $in: ['Pending', 'Submitted', 'Processing', 'Queued', 'Sent', 'Active'] };
+      } else if (status === 'Failed') {
+        query.status = { $in: ['Failed', 'Undelivered', 'Rejected'] };
+      } else if (status === 'Scheduled') {
+        query.status = 'Scheduled';
+      } else {
+        query.status = status;
+      }
+    }
+
+    if (senderId && senderId.trim()) {
+      query.senderId = { $regex: senderId.trim(), $options: 'i' };
+    }
+
+    if (search && search.trim()) {
+      const s = search.trim();
+      query.$or = [
+        { recipientPhone: { $regex: s, $options: 'i' } },
+        { senderId: { $regex: s, $options: 'i' } },
+        { content: { $regex: s, $options: 'i' } },
+        { gatewayResponseId: { $regex: s, $options: 'i' } },
+      ];
+    }
+
+    const [messages, totalCount, deliveredCount, pendingCount, failedCount, scheduledCount] = await Promise.all([
+      Message.find(query)
+        .sort({ createdAt: -1 })
+        .skip(skip)
+        .limit(limitNum)
+        .populate('userId', 'name email phone companyName role'),
+      Message.countDocuments(query),
+      Message.countDocuments({ status: { $in: ['Delivered', 'Success', 'Approved'] } }),
+      Message.countDocuments({ status: { $in: ['Pending', 'Submitted', 'Processing', 'Queued', 'Sent', 'Active'] } }),
+      Message.countDocuments({ status: { $in: ['Failed', 'Undelivered', 'Rejected'] } }),
+      Message.countDocuments({ status: 'Scheduled' }),
+    ]);
+
+    const totalAll = await Message.countDocuments();
+    const deliveryRate = totalAll > 0 ? ((deliveredCount / totalAll) * 100).toFixed(1) : '100.0';
+
+    res.status(200).json({
+      success: true,
+      data: {
+        messages,
+        pagination: {
+          total: totalCount,
+          page: pageNum,
+          limit: limitNum,
+          pages: Math.ceil(totalCount / limitNum),
+        },
+        counts: {
+          all: totalAll,
+          delivered: deliveredCount,
+          pending: pendingCount,
+          failed: failedCount,
+          scheduled: scheduledCount,
+          deliveryRate,
+        },
+      },
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+

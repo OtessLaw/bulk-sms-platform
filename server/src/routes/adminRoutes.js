@@ -21,6 +21,7 @@ const {
   setOtpSetting,
   getSmsPricing,
   setSmsPricing,
+  getAdminDeliveryReports,
 } = require('../controllers/adminController');
 const { protect } = require('../middleware/authMiddleware');
 const { authorize } = require('../middleware/rbacMiddleware');
@@ -53,5 +54,6 @@ router.get('/otp-setting', getOtpSetting);
 router.post('/otp-setting', setOtpSetting);
 router.get('/sms-pricing', getSmsPricing);
 router.post('/sms-pricing', setSmsPricing);
+router.get('/delivery-reports', getAdminDeliveryReports);
 
 module.exports = router;
