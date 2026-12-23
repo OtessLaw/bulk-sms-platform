@@ -119,3 +119,30 @@ exports.sendWelcomeEmail = async (toEmail, toName) => {
   `;
   return sendEmail([{ email: toEmail, name: toName }], 'Welcome to FasReach!', htmlContent);
 };
+
+exports.sendAdminOtpEmail = async (toEmail, otpCode, { ip = 'unknown', userAgent = 'unknown' } = {}) => {
+  const htmlContent = `
+    <html>
+      <head><style>${emailStyles}</style></head>
+      <body>
+        <div class="container">
+          <div class="logo">FasReach Security</div>
+          <div class="content">
+            <p>Someone is attempting to sign in to your <strong>FasReach Admin Dashboard</strong>.</p>
+            <p>Use this 6-digit verification code to complete login:</p>
+            <div class="code">${otpCode}</div>
+            <p style="font-size: 13px; color: #AEB4BC;">
+              <strong>Attempt Details:</strong><br/>
+              IP Address: ${ip}<br/>
+              Device / Browser: ${userAgent}<br/>
+              Time (UTC): ${new Date().toISOString()}
+            </p>
+            <p>This code expires in <strong>5 minutes</strong>. If you did not try to sign in, do not share this code and change your Admin password immediately.</p>
+          </div>
+          <div class="footer">&copy; ${new Date().getFullYear()} FasReach Platform. All rights reserved.</div>
+        </div>
+      </body>
+    </html>
+  `;
+  return sendEmail([{ email: toEmail, name: 'FasReach Admin' }], `FasReach Admin Login Code: ${otpCode}`, htmlContent);
+};

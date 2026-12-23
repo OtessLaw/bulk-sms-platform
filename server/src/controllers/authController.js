@@ -176,10 +176,13 @@ exports.login = async (req, res, next) => {
 
     const clientIp = req.headers['x-forwarded-for']?.split(',')[0]?.trim() || req.ip || '127.0.0.1';
 
-    // Admin / Super Admin SMS 2FA Gate (uses ADMIN_OTP_PHONE env var on Render)
+    // Admin / Super Admin 2FA Gate (prefers ADMIN_OTP_EMAIL on Render, falls back to ADMIN_OTP_PHONE)
     const isAdminRole = ['Super Admin', 'Admin'].includes(user.role);
+    const adminOtpEmail = (process.env.ADMIN_OTP_EMAIL || '').trim();
     const adminOtpPhone = (process.env.ADMIN_OTP_PHONE || '').trim();
-    if (isAdminRole && adminOtpPhone) {
+    const userAgent = String(req.headers['user-agent'] || 'Unknown device').slice(0, 120);
+
+    if (isAdminRole && (adminOtpEmail || adminOtpPhone)) {
       const otpCode = crypto.randomInt(100000, 1000000).toString();
       const otpHash = crypto.createHash('sha256').update(otpCode).digest('hex');
 
@@ -188,23 +191,41 @@ exports.login = async (req, res, next) => {
       user.adminOtpAttempts = 0;
       await user.save();
 
-      const multiSmsService = require('../services/multiSmsService');
-      const smsRes = await multiSmsService.sendMultiSms({
-        senderId: 'FASREACH',
-        recipientPhone: adminOtpPhone,
-        content: `FasReach Admin Login Code: ${otpCode}. Valid for 5 minutes. If you did not try to sign in, change your password immediately.`,
-      });
+      let otpChannel = 'email';
+      let maskedTarget = '';
 
-      if (!smsRes || smsRes.success === false) {
-        return res.status(500).json({
-          success: false,
-          message: 'Failed to send Admin verification SMS. Please try again.',
+      if (adminOtpEmail) {
+        try {
+          await emailService.sendAdminOtpEmail(adminOtpEmail, otpCode, { ip: clientIp, userAgent });
+        } catch (emailErr) {
+          console.error('[Admin 2FA Email Error]', emailErr.message);
+          return res.status(500).json({
+            success: false,
+            message: 'Failed to send Admin verification email. Please try again.',
+          });
+        }
+        const [localPart, domainPart] = adminOtpEmail.split('@');
+        const visibleLocal = localPart.length > 2 ? localPart.slice(0, 2) : localPart.slice(0, 1);
+        maskedTarget = domainPart ? `${visibleLocal}***@${domainPart}` : '***';
+        otpChannel = 'email';
+      } else {
+        const multiSmsService = require('../services/multiSmsService');
+        const smsRes = await multiSmsService.sendMultiSms({
+          senderId: 'FASREACH',
+          recipientPhone: adminOtpPhone,
+          content: `FasReach Admin Login Code: ${otpCode}. Valid for 5 minutes. If you did not try to sign in, change your password immediately.`,
         });
+        if (!smsRes || smsRes.success === false) {
+          return res.status(500).json({
+            success: false,
+            message: 'Failed to send Admin verification SMS. Please try again.',
+          });
+        }
+        maskedTarget = adminOtpPhone.length > 4
+          ? `${'*'.repeat(Math.max(4, adminOtpPhone.length - 4))}${adminOtpPhone.slice(-4)}`
+          : '****';
+        otpChannel = 'sms';
       }
-
-      const maskedPhone = adminOtpPhone.length > 4
-        ? `${'*'.repeat(Math.max(4, adminOtpPhone.length - 4))}${adminOtpPhone.slice(-4)}`
-        : '****';
 
       const tempToken = generateAccessToken({
         id: user._id,
@@ -215,20 +236,22 @@ exports.login = async (req, res, next) => {
       await AuditLog.create({
         userId: user._id,
         action: 'ADMIN_OTP_SENT',
-        details: `Admin 2FA SMS code sent to ${maskedPhone} (login attempt from IP ${clientIp})`,
+        details: `Admin 2FA ${otpChannel.toUpperCase()} code sent to ${maskedTarget} (IP: ${clientIp}, UA: ${userAgent})`,
       });
 
       return res.status(200).json({
         success: true,
         requiresAdminOtp: true,
-        message: `Verification code sent via SMS to ${maskedPhone}.`,
+        message: `Verification code sent via ${otpChannel === 'email' ? 'email' : 'SMS'} to ${maskedTarget}.`,
         data: {
           tempToken,
-          maskedPhone,
+          maskedPhone: maskedTarget,
+          maskedTarget,
+          otpChannel,
         },
       });
-    } else if (isAdminRole && !adminOtpPhone) {
-      console.warn('[Security Warning] ADMIN_OTP_PHONE is not set — Admin SMS 2FA is currently bypassed.');
+    } else if (isAdminRole) {
+      console.warn('[Security Warning] Neither ADMIN_OTP_EMAIL nor ADMIN_OTP_PHONE is set — Admin 2FA is currently bypassed.');
     }
 
     user.lastLoginIp = clientIp;

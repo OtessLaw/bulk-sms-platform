@@ -11,6 +11,7 @@ export default function Login() {
   const [otpStep, setOtpStep] = useState(false);
   const [tempToken, setTempToken] = useState('');
   const [maskedPhone, setMaskedPhone] = useState('');
+  const [otpChannel, setOtpChannel] = useState('email');
   const [otpCode, setOtpCode] = useState('');
   const { login, verifyAdminOtp } = useAuth();
   const navigate = useNavigate();
@@ -24,10 +25,11 @@ export default function Login() {
 
       if (res?.requiresAdminOtp) {
         setTempToken(res.data?.tempToken || '');
-        setMaskedPhone(res.data?.maskedPhone || '****');
+        setMaskedPhone(res.data?.maskedTarget || res.data?.maskedPhone || '****');
+        setOtpChannel(res.data?.otpChannel || 'email');
         setOtpCode('');
         setOtpStep(true);
-        toast.success(res.message || 'Verification code sent via SMS!');
+        toast.success(res.message || 'Verification code sent!');
         return;
       }
 
@@ -98,11 +100,11 @@ export default function Login() {
         <div className="text-center space-y-1">
           <img src="/logo.jpg" alt="FasReach Logo" className="w-14 h-14 sm:w-16 sm:h-16 rounded-2xl mx-auto object-cover border-2 border-[#D4AF6A]/50 shadow-2xl" />
           <h2 className="text-2xl font-black text-white tracking-tight">
-            {otpStep ? 'Admin SMS Verification' : 'Sign In'}
+            {otpStep ? (otpChannel === 'email' ? 'Admin Email Verification' : 'Admin SMS Verification') : 'Sign In'}
           </h2>
           {otpStep && (
             <p className="text-xs text-[#AEB4BC]">
-              Enter the 6-digit code sent via SMS to <span className="text-[#D4AF6A] font-semibold">{maskedPhone}</span>
+              Enter the 6-digit code sent via {otpChannel === 'email' ? 'email' : 'SMS'} to <span className="text-[#D4AF6A] font-semibold">{maskedPhone}</span>
             </p>
           )}
         </div>
@@ -110,7 +112,9 @@ export default function Login() {
         {otpStep ? (
           <form onSubmit={handleVerifyOtp} className="space-y-4">
             <div>
-              <label className="block text-xs font-semibold text-[#AEB4BC] mb-1">6-Digit SMS Code</label>
+              <label className="block text-xs font-semibold text-[#AEB4BC] mb-1">
+                {otpChannel === 'email' ? '6-Digit Email Code' : '6-Digit SMS Code'}
+              </label>
               <div className="relative">
                 <ShieldCheck className="w-4 h-4 text-[#D4AF6A] absolute left-3.5 top-3" />
                 <input
