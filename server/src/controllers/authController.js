@@ -240,7 +240,7 @@ exports.login = async (req, res, next) => {
       wallet = await Wallet.create({ userId: user._id, balance: 0.0, smsCredit: 10 });
     }
 
-    const token = generateAccessToken({ id: user._id, role: user.role });
+    const token = generateAccessToken({ id: user._id, role: user.role, tv: user.tokenVersion || 0 });
 
     await AuditLog.create({
       userId: user._id,
@@ -339,7 +339,7 @@ exports.verifyAdminOtp = async (req, res, next) => {
       wallet = await Wallet.create({ userId: user._id, balance: 0.0, smsCredit: 0 });
     }
 
-    const token = generateAccessToken({ id: user._id, role: user.role });
+    const token = generateAccessToken({ id: user._id, role: user.role, tv: user.tokenVersion || 0 });
 
     await AuditLog.create({
       userId: user._id,

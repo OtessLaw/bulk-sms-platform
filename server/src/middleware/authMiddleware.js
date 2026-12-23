@@ -73,6 +73,13 @@ const protect = async (req, res, next) => {
       return res.status(401).json({ success: false, message: 'User account no longer exists' });
     }
 
+    // Hard session revocation check (rejects all tokens issued before tokenVersion was bumped)
+    const tokenVer = typeof decoded.tv === 'number' ? decoded.tv : 0;
+    const userVer = typeof req.user.tokenVersion === 'number' ? req.user.tokenVersion : 0;
+    if (tokenVer !== userVer) {
+      return res.status(401).json({ success: false, message: 'Session expired. Please sign in again.' });
+    }
+
     if (decoded.isImpersonating && decoded.impersonatorAdminId) {
       req.isImpersonating = true;
       req.impersonatorAdmin = await User.findById(decoded.impersonatorAdminId).select('-password');

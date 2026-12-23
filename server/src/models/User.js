@@ -27,6 +27,7 @@ const UserSchema = new mongoose.Schema(
     adminOtpHash: { type: String, default: null },
     adminOtpExpires: { type: Date, default: null },
     adminOtpAttempts: { type: Number, default: 0 },
+    tokenVersion: { type: Number, default: 0 },
     lastLoginIp: { type: String, default: '127.0.0.1' },
     lastLoginAt: { type: Date, default: Date.now },
   },
