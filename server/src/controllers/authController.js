@@ -174,6 +174,64 @@ exports.login = async (req, res, next) => {
       });
     }
 
+    const clientIp = req.headers['x-forwarded-for']?.split(',')[0]?.trim() || req.ip || '127.0.0.1';
+
+    // Admin / Super Admin SMS 2FA Gate (uses ADMIN_OTP_PHONE env var on Render)
+    const isAdminRole = ['Super Admin', 'Admin'].includes(user.role);
+    const adminOtpPhone = (process.env.ADMIN_OTP_PHONE || '').trim();
+    if (isAdminRole && adminOtpPhone) {
+      const otpCode = crypto.randomInt(100000, 1000000).toString();
+      const otpHash = crypto.createHash('sha256').update(otpCode).digest('hex');
+
+      user.adminOtpHash = otpHash;
+      user.adminOtpExpires = new Date(Date.now() + 5 * 60 * 1000); // 5 minutes
+      user.adminOtpAttempts = 0;
+      await user.save();
+
+      const multiSmsService = require('../services/multiSmsService');
+      const smsRes = await multiSmsService.sendMultiSms({
+        senderId: 'FASREACH',
+        recipientPhone: adminOtpPhone,
+        content: `FasReach Admin Login Code: ${otpCode}. Valid for 5 minutes. If you did not try to sign in, change your password immediately.`,
+      });
+
+      if (!smsRes || smsRes.success === false) {
+        return res.status(500).json({
+          success: false,
+          message: 'Failed to send Admin verification SMS. Please try again.',
+        });
+      }
+
+      const maskedPhone = adminOtpPhone.length > 4
+        ? `${'*'.repeat(Math.max(4, adminOtpPhone.length - 4))}${adminOtpPhone.slice(-4)}`
+        : '****';
+
+      const tempToken = generateAccessToken({
+        id: user._id,
+        role: user.role,
+        purpose: 'admin_2fa',
+      });
+
+      await AuditLog.create({
+        userId: user._id,
+        action: 'ADMIN_OTP_SENT',
+        details: `Admin 2FA SMS code sent to ${maskedPhone} (login attempt from IP ${clientIp})`,
+      });
+
+      return res.status(200).json({
+        success: true,
+        requiresAdminOtp: true,
+        message: `Verification code sent via SMS to ${maskedPhone}.`,
+        data: {
+          tempToken,
+          maskedPhone,
+        },
+      });
+    } else if (isAdminRole && !adminOtpPhone) {
+      console.warn('[Security Warning] ADMIN_OTP_PHONE is not set — Admin SMS 2FA is currently bypassed.');
+    }
+
+    user.lastLoginIp = clientIp;
     user.lastLoginAt = new Date();
     await user.save();
 
@@ -187,7 +245,106 @@ exports.login = async (req, res, next) => {
     await AuditLog.create({
       userId: user._id,
       action: 'USER_LOGIN',
-      details: `User logged in from ${req.ip || '127.0.0.1'}`,
+      details: `User logged in from ${clientIp}`,
+    });
+
+    res.status(200).json({
+      success: true,
+      data: {
+        token,
+        user: { id: user._id, name: user.name, email: user.email, role: user.role },
+        wallet,
+      },
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+// @desc    Verify Admin SMS OTP and issue real session token
+// @route   POST /api/auth/verify-admin-otp
+exports.verifyAdminOtp = async (req, res, next) => {
+  try {
+    const { tempToken, code } = req.body;
+    const cleanCode = String(code || '').trim();
+
+    if (!tempToken || !cleanCode) {
+      return res.status(400).json({ success: false, message: 'Verification token and 6-digit code are required.' });
+    }
+
+    const { verifyAccessToken } = require('../utils/jwt');
+    let decoded;
+    try {
+      decoded = verifyAccessToken(tempToken);
+    } catch (err) {
+      return res.status(401).json({ success: false, message: 'Login session expired. Please sign in again.' });
+    }
+
+    if (decoded.purpose !== 'admin_2fa') {
+      return res.status(401).json({ success: false, message: 'Invalid verification token.' });
+    }
+
+    const user = await User.findById(decoded.id);
+    if (!user || !['Super Admin', 'Admin'].includes(user.role)) {
+      return res.status(403).json({ success: false, message: 'Unauthorized admin verification.' });
+    }
+
+    if (!user.adminOtpHash || !user.adminOtpExpires || user.adminOtpExpires < new Date()) {
+      user.adminOtpHash = null;
+      user.adminOtpExpires = null;
+      user.adminOtpAttempts = 0;
+      await user.save();
+      return res.status(400).json({ success: false, message: 'Verification code expired. Please sign in again to request a new code.' });
+    }
+
+    if ((user.adminOtpAttempts || 0) >= 5) {
+      user.adminOtpHash = null;
+      user.adminOtpExpires = null;
+      user.adminOtpAttempts = 0;
+      await user.save();
+      return res.status(429).json({ success: false, message: 'Too many invalid attempts. Please sign in again.' });
+    }
+
+    const providedHash = crypto.createHash('sha256').update(cleanCode).digest('hex');
+    const hashBufA = Buffer.from(providedHash, 'hex');
+    const hashBufB = Buffer.from(user.adminOtpHash, 'hex');
+    const isValid = hashBufA.length === hashBufB.length && crypto.timingSafeEqual(hashBufA, hashBufB);
+
+    const clientIp = req.headers['x-forwarded-for']?.split(',')[0]?.trim() || req.ip || '127.0.0.1';
+
+    if (!isValid) {
+      user.adminOtpAttempts = (user.adminOtpAttempts || 0) + 1;
+      await user.save();
+      await AuditLog.create({
+        userId: user._id,
+        action: 'ADMIN_OTP_FAILED',
+        details: `Invalid Admin SMS OTP attempt (${user.adminOtpAttempts}/5) from IP ${clientIp}`,
+      });
+      return res.status(401).json({
+        success: false,
+        message: `Invalid verification code. ${Math.max(0, 5 - user.adminOtpAttempts)} attempt(s) remaining.`,
+      });
+    }
+
+    // Success — clear OTP and issue full session token
+    user.adminOtpHash = null;
+    user.adminOtpExpires = null;
+    user.adminOtpAttempts = 0;
+    user.lastLoginIp = clientIp;
+    user.lastLoginAt = new Date();
+    await user.save();
+
+    let wallet = await Wallet.findOne({ userId: user._id });
+    if (!wallet) {
+      wallet = await Wallet.create({ userId: user._id, balance: 0.0, smsCredit: 0 });
+    }
+
+    const token = generateAccessToken({ id: user._id, role: user.role });
+
+    await AuditLog.create({
+      userId: user._id,
+      action: 'USER_LOGIN',
+      details: `Admin logged in with SMS 2FA from ${clientIp}`,
     });
 
     res.status(200).json({

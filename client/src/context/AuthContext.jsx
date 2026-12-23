@@ -79,9 +79,27 @@ export const AuthProvider = ({ children }) => {
   const login = async (email, password) => {
     const res = await API.post('/auth/login', { email, password });
     if (res.data?.success) {
-      if (res.data.needsVerification) {
+      if (res.data.needsVerification || res.data.requiresAdminOtp) {
         return res.data;
       }
+      const token = res.data.data?.token;
+      const userData = res.data.data?.user || null;
+      const walletData = res.data.data?.wallet || null;
+
+      if (token) localStorage.setItem('accessToken', token);
+      if (userData) localStorage.setItem('cachedUser', JSON.stringify(userData));
+      if (walletData) localStorage.setItem('cachedWallet', JSON.stringify(walletData));
+
+      setUser(userData);
+      setWallet(walletData);
+      setIsImpersonating(false);
+      return res.data;
+    }
+  };
+
+  const verifyAdminOtp = async (tempToken, code) => {
+    const res = await API.post('/auth/verify-admin-otp', { tempToken, code });
+    if (res.data?.success) {
       const token = res.data.data?.token;
       const userData = res.data.data?.user || null;
       const walletData = res.data.data?.wallet || null;
@@ -166,6 +184,7 @@ export const AuthProvider = ({ children }) => {
         isImpersonating,
         impersonatorAdmin,
         login,
+        verifyAdminOtp,
         register,
         logout,
         impersonate,

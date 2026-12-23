@@ -108,27 +108,45 @@ exports.adjustUserWallet = async (req, res, next) => {
     const numAmount = Number(amount) || 0;
     const numUnits = Number(smsUnits) || 0;
 
-    if (action === 'credit') {
-      wallet.balance += numAmount;
-      wallet.smsCredit += numUnits;
-    } else {
-      wallet.balance = Math.max(0, wallet.balance - numAmount);
-      wallet.smsCredit = Math.max(0, wallet.smsCredit - numUnits);
+    if (numAmount < 0 || numUnits < 0) {
+      return res.status(400).json({ success: false, message: 'Amount and SMS units must be non-negative.' });
     }
 
-    await wallet.save();
+    const isCredit = action === 'credit';
+    const updatedWallet = await Wallet.findOneAndUpdate(
+      { userId },
+      isCredit
+        ? { $inc: { balance: numAmount, smsCredit: numUnits } }
+        : { $inc: { balance: -numAmount, smsCredit: -numUnits } },
+      { new: true }
+    );
+
+    if (!isCredit && (updatedWallet.balance < 0 || updatedWallet.smsCredit < 0)) {
+      updatedWallet.balance = Math.max(0, updatedWallet.balance);
+      updatedWallet.smsCredit = Math.max(0, updatedWallet.smsCredit);
+      await updatedWallet.save();
+    }
+
+    const clientIp = req.headers['x-forwarded-for']?.split(',')[0]?.trim() || req.ip || 'unknown';
+    const targetUser = await User.findById(userId).select('email name');
 
     await Transaction.create({
       userId,
       reference: `ADM_${Date.now()}_${Math.floor(Math.random() * 1000)}`,
       amount: numAmount,
-      type: action === 'credit' ? 'Admin Credit' : 'Admin Debit',
+      type: isCredit ? 'Admin Credit' : 'Admin Debit',
       status: 'Successful',
-      unitsAdded: action === 'credit' ? numUnits : -numUnits,
-      description: `Manual admin adjustment by Super Admin (${req.user.name})`,
+      unitsAdded: isCredit ? numUnits : -numUnits,
+      description: `Manual admin adjustment by ${req.user.email} (${req.user.name}) from IP ${clientIp}`,
     });
 
-    res.status(200).json({ success: true, message: `Wallet successfully ${action}ed!`, data: wallet });
+    await AuditLog.create({
+      userId: req.user._id,
+      action: isCredit ? 'ADMIN_WALLET_CREDIT' : 'ADMIN_WALLET_DEBIT',
+      details: `${req.user.email} ${isCredit ? 'credited' : 'debited'} ${targetUser?.email || userId} (GHS ${numAmount.toFixed(2)}, ${numUnits} SMS units) from IP ${clientIp}`,
+    });
+
+    res.status(200).json({ success: true, message: `Wallet successfully ${action}ed!`, data: updatedWallet });
   } catch (error) {
     next(error);
   }

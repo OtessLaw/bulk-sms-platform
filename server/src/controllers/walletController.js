@@ -111,18 +111,29 @@ exports.verifyFunding = async (req, res, next) => {
         }
       }
 
-      transaction.status = 'Successful';
-      await transaction.save();
+      // Atomically lock the transaction from Pending -> Successful so concurrent requests cannot double-credit
+      const lockedTx = await Transaction.findOneAndUpdate(
+        { _id: transaction._id, status: 'Pending' },
+        { $set: { status: 'Successful' } },
+        { new: true }
+      );
 
-      const wallet = await Wallet.findOne({ userId });
-      // Add 100% of the money into user's cash balance
-      wallet.balance = Number((wallet.balance + transaction.amount).toFixed(2));
-      await wallet.save();
+      if (!lockedTx) {
+        const wallet = await Wallet.findOne({ userId });
+        return res.status(200).json({ success: true, message: 'Transaction already verified', data: { wallet, transaction } });
+      }
+
+      // Atomically credit the exact amount into user's cash balance
+      const wallet = await Wallet.findOneAndUpdate(
+        { userId },
+        { $inc: { balance: Number(lockedTx.amount.toFixed(2)) } },
+        { new: true }
+      );
 
       return res.status(200).json({
         success: true,
-        message: `Wallet credited GHS ${transaction.amount.toFixed(2)} cash balance!`,
-        data: { wallet, transaction },
+        message: `Wallet credited GHS ${lockedTx.amount.toFixed(2)} cash balance!`,
+        data: { wallet, transaction: lockedTx },
       });
     } else {
       transaction.status = 'Failed';

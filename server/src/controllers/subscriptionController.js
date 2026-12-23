@@ -3,6 +3,7 @@ const Subscription = require('../models/Subscription');
 const Coupon = require('../models/Coupon');
 const Invoice = require('../models/Invoice');
 const Wallet = require('../models/Wallet');
+const Transaction = require('../models/Transaction');
 
 // @desc    Get Subscription Plans & Active User Subscription (Excludes Free Plan)
 // @route   GET /api/subscriptions
@@ -65,18 +66,31 @@ exports.subscribePlan = async (req, res, next) => {
     const isYearly = billingCycle === 'yearly';
     const cost = isYearly ? plan.priceYearly : plan.priceMonthly;
 
-    const wallet = await Wallet.findOne({ userId: req.user._id });
+    // Atomically deduct plan cost and add included SMS credits
+    const wallet = await Wallet.findOneAndUpdate(
+      { userId: req.user._id, balance: { $gte: cost } },
+      { $inc: { balance: -cost, smsCredit: plan.smsCreditsIncluded } },
+      { new: true }
+    );
 
-    if (wallet.balance < cost) {
+    if (!wallet) {
+      const currentWallet = await Wallet.findOne({ userId: req.user._id });
+      const avail = currentWallet ? currentWallet.balance : 0;
       return res.status(400).json({
         success: false,
-        message: `Insufficient wallet balance. Plan cost: GHS ${cost.toFixed(2)}. Available: GHS ${wallet.balance.toFixed(2)}. Please fund your wallet.`,
+        message: `Insufficient wallet balance. Plan cost: GHS ${cost.toFixed(2)}. Available: GHS ${avail.toFixed(2)}. Please fund your wallet.`,
       });
     }
 
-    wallet.balance -= cost;
-    wallet.smsCredit += plan.smsCreditsIncluded;
-    await wallet.save();
+    await Transaction.create({
+      userId: req.user._id,
+      reference: `SUB_${Date.now()}_${Math.floor(Math.random() * 1000)}`,
+      amount: cost,
+      type: 'SMS Purchase',
+      status: 'Successful',
+      unitsAdded: plan.smsCreditsIncluded,
+      description: `Subscription Plan: ${plan.name} (${isYearly ? 'Yearly' : 'Monthly'})`,
+    });
 
     // Calculate expiry date
     const expiresAt = new Date();
@@ -118,28 +132,68 @@ exports.subscribePlan = async (req, res, next) => {
   }
 };
 
-// @desc    Redeem Promo Coupon
+// @desc    Redeem Promo Coupon (one redemption per user, atomic, logged)
 // @route   POST /api/subscriptions/redeem-coupon
 exports.redeemCoupon = async (req, res, next) => {
   try {
-    const { code } = req.body;
-    const coupon = await Coupon.findOne({ code: code.toUpperCase(), status: 'Active' });
+    const rawCode = String(req.body?.code || '').trim().toUpperCase();
+    if (!rawCode) {
+      return res.status(400).json({ success: false, message: 'Please enter a promo coupon code.' });
+    }
+
+    const userId = req.user._id;
+
+    // Atomically claim the coupon only if active, under maxUses, AND not already redeemed by this user
+    const coupon = await Coupon.findOneAndUpdate(
+      {
+        code: rawCode,
+        status: 'Active',
+        usedBy: { $ne: userId },
+        $expr: { $lt: ['$usedCount', '$maxUses'] },
+      },
+      {
+        $inc: { usedCount: 1 },
+        $addToSet: { usedBy: userId },
+      },
+      { new: true }
+    );
+
     if (!coupon) {
-      return res.status(404).json({ success: false, message: 'Invalid or expired promo code' });
+      const existing = await Coupon.findOne({ code: rawCode });
+      if (!existing || existing.status !== 'Active') {
+        return res.status(404).json({ success: false, message: 'Invalid or expired promo code' });
+      }
+      if (existing.usedBy?.some((id) => String(id) === String(userId))) {
+        return res.status(400).json({ success: false, message: 'You have already redeemed this promo coupon.' });
+      }
+      if (existing.usedCount >= existing.maxUses) {
+        existing.status = 'Expired';
+        await existing.save();
+        return res.status(400).json({ success: false, message: 'Promo coupon maximum redemptions reached' });
+      }
+      return res.status(400).json({ success: false, message: 'Unable to redeem promo coupon' });
     }
 
     if (coupon.usedCount >= coupon.maxUses) {
       coupon.status = 'Expired';
       await coupon.save();
-      return res.status(400).json({ success: false, message: 'Promo coupon maximum redemptions reached' });
     }
 
-    const wallet = await Wallet.findOne({ userId: req.user._id });
-    wallet.smsCredit += coupon.bonusUnits;
-    await wallet.save();
+    const wallet = await Wallet.findOneAndUpdate(
+      { userId },
+      { $inc: { smsCredit: coupon.bonusUnits } },
+      { new: true }
+    );
 
-    coupon.usedCount += 1;
-    await coupon.save();
+    await Transaction.create({
+      userId,
+      reference: `CPN_${coupon.code}_${Date.now()}_${Math.floor(Math.random() * 1000)}`,
+      amount: 0,
+      type: 'Coupon',
+      status: 'Successful',
+      unitsAdded: coupon.bonusUnits,
+      description: `Promo coupon '${coupon.code}' redeemed (+${coupon.bonusUnits} SMS units)`,
+    });
 
     res.status(200).json({
       success: true,
