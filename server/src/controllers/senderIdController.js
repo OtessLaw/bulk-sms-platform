@@ -1,5 +1,9 @@
 const SenderId = require('../models/SenderId');
-const { registerArkeselSenderId, fetchArkeselApprovedSenderIds } = require('../services/multiSmsService');
+const {
+  registerArkeselSenderId,
+  fetchArkeselApprovedSenderIds,
+  checkArkeselSenderIdStatus,
+} = require('../services/multiSmsService');
 
 // Explicit Exact-Match Institutional & Telecom Headers (Anti-Phishing Security Filter)
 const PROTECTED_INSTITUTIONS_EXACT = new Set([
@@ -68,8 +72,14 @@ const syncArkeselStatuses = async (filter) => {
           await doc.save();
         }
       } else {
-        // Keep Pending until Arkesel actually lists it as Approved/Rejected
-        console.log(`[syncArkeselStatuses] '${targetHeader}' not yet listed on Arkesel — keeping Pending.`);
+        // Query Arkesel v3 status directly for this specific Sender ID
+        const v3Status = await checkArkeselSenderIdStatus(targetHeader);
+        if (v3Status === 'Approved' || v3Status === 'Rejected') {
+          doc.status = v3Status;
+          await doc.save();
+        } else {
+          console.log(`[syncArkeselStatuses] '${targetHeader}' still Pending on Arkesel.`);
+        }
       }
     }
   } catch (err) {
@@ -152,22 +162,23 @@ exports.requestSenderId = async (req, res, next) => {
       });
     }
 
-    // Register Sender ID with Gateway API
-    await registerArkeselSenderId({ senderId: cleanHeader, purpose });
+    // Register Sender ID directly with Arkesel v3 API
+    const gwResult = await registerArkeselSenderId({ senderId: cleanHeader, purpose });
 
-    // Create Sender ID with initial Approved status
+    // Save real status returned by Arkesel (Pending for review, or Approved if already approved)
     const doc = await SenderId.create({
       userId: req.user._id,
       senderId: cleanHeader,
       purpose,
       sampleMessage,
-      status: 'Approved',
+      status: gwResult.status === 'Approved' ? 'Approved' : 'Pending',
     });
 
     res.status(201).json({
       success: true,
-      message: `Sender ID '${cleanHeader}' registered and approved for your account!`,
+      message: gwResult.message || `Sender ID '${cleanHeader}' submitted to Arkesel for approval!`,
       data: doc,
+      gateway: gwResult,
     });
   } catch (error) {
     next(error);

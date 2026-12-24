@@ -147,7 +147,7 @@ exports.checkArkeselDeliveryStatus = async (messageId) => {
   }
 };
 
-// Automatic Sender ID Direct Gateway Registration Service
+// Automatic Sender ID Direct Gateway Registration Service (Arkesel v3 API)
 exports.registerArkeselSenderId = async ({ senderId, purpose }) => {
   const arkeselApiKey = await getArkeselApiKey();
   const cleanHeader = (senderId || '').trim().toUpperCase().substring(0, 11);
@@ -161,11 +161,58 @@ exports.registerArkeselSenderId = async ({ senderId, purpose }) => {
     };
   }
 
-  console.log(`[Gateway Sender ID Registration Request] Registering '${cleanHeader}' via API Key: ${arkeselApiKey.substring(0, 6)}...`);
+  console.log(`[Gateway Sender ID v3 Registration] Registering '${cleanHeader}' via API Key: ${arkeselApiKey.substring(0, 6)}...`);
 
   const registrationLog = [];
 
-  // Attempt 1: Arkesel v2 POST /api/v2/sender-id
+  // Primary (Official): Arkesel v3 POST /api/v3/sender-ids/registrations
+  // Requires Main API key in `api-key` header (sub-keys return 403)
+  try {
+    const resV3 = await axios.post(
+      'https://sms.arkesel.com/api/v3/sender-ids/registrations',
+      {
+        sender_id: cleanHeader,
+        purpose: purpose || 'Transactional communications',
+      },
+      {
+        headers: {
+          'api-key': arkeselApiKey,
+          'Content-Type': 'application/json',
+        },
+      }
+    );
+    console.log('[Gateway Sender ID v3 Result]', JSON.stringify(resV3.data));
+    const rawStatus = String(resV3.data?.data?.status || resV3.data?.status || '').toLowerCase();
+    const mappedStatus = rawStatus.includes('approved') || rawStatus.includes('active') ? 'Approved' : 'Pending';
+    return {
+      success: true,
+      status: mappedStatus,
+      message: resV3.data?.message || `Sender ID '${cleanHeader}' submitted to Arkesel for approval!`,
+      attempts: [{ endpoint: 'v3/sender-ids/registrations', ok: true, data: resV3.data }],
+    };
+  } catch (errV3) {
+    const detail = errV3.response?.data || errV3.message;
+    console.warn('[Gateway Sender ID v3 Warning]', JSON.stringify(detail));
+    registrationLog.push({ endpoint: 'v3/sender-ids/registrations', ok: false, error: detail });
+
+    // If Arkesel explicitly returned a business error (403 sub-key, 422 portal required, etc.), capture it clearly
+    const statusCode = errV3.response?.status;
+    if (statusCode === 403 || statusCode === 422) {
+      const msg =
+        errV3.response?.data?.message ||
+        (statusCode === 403
+          ? 'Arkesel rejected the key (403): please use your Arkesel MAIN API key, not a sub-key.'
+          : 'Arkesel requires this Sender ID to be registered on the portal.');
+      return {
+        success: false,
+        status: 'Pending',
+        message: msg,
+        attempts: registrationLog,
+      };
+    }
+  }
+
+  // Fallback: Arkesel v2 POST /api/v2/sender-id (legacy)
   try {
     const resV2 = await axios.post(
       'https://sms.arkesel.com/api/v2/sender-id',
@@ -188,54 +235,50 @@ exports.registerArkeselSenderId = async ({ senderId, purpose }) => {
     registrationLog.push({ endpoint: 'v2/sender-id', ok: false, error: detail });
   }
 
-  // Attempt 2: Arkesel v1 GET request
-  try {
-    const resV1 = await axios.get('https://sms.arkesel.com/sms/api', {
-      params: {
-        action: 'register-senderid',
-        api_key: arkeselApiKey,
-        senderid: cleanHeader,
-        purpose: purpose || 'Transactional communications',
-      },
-    });
-    console.log('[Gateway Sender ID v1 Result]', resV1.data);
-    registrationLog.push({ endpoint: 'v1/register-senderid', ok: true, data: resV1.data });
-  } catch (errV1) {
-    const detail = errV1.response?.data || errV1.message;
-    console.warn('[Gateway Sender ID v1 Warning]', detail);
-    registrationLog.push({ endpoint: 'v1/register-senderid', ok: false, error: detail });
-  }
-
-  // Attempt 3: Background Gateway Initialization Ping (triggers Sender ID creation on Arkesel portal)
-  try {
-    const resPing = await axios.post(
-      'https://sms.arkesel.com/api/v2/sms/send',
-      {
-        sender: cleanHeader,
-        recipients: ['233240000000'],
-        message: 'Sender ID Verification Registration',
-      },
-      {
-        headers: {
-          'api-key': arkeselApiKey,
-          'Content-Type': 'application/json',
-        },
-      }
-    );
-    console.log('[Gateway Sender ID Initialization Ping Result]', resPing.data);
-    registrationLog.push({ endpoint: 'v2/sms/send-ping', ok: true, data: resPing.data });
-  } catch (errPing) {
-    const detail = errPing.response?.data || errPing.message;
-    console.warn('[Gateway Sender ID Initialization Ping Warning]', detail);
-    registrationLog.push({ endpoint: 'v2/sms/send-ping', ok: false, error: detail });
-  }
-
   const anyAccepted = registrationLog.some((r) => r.ok);
   return {
     success: anyAccepted,
-    status: anyAccepted ? 'Pending' : 'Pending',
+    status: 'Pending',
+    message: anyAccepted
+      ? `Sender ID '${cleanHeader}' submitted to Arkesel for approval!`
+      : `Could not auto-register '${cleanHeader}' with Arkesel. Check Render logs for the exact gateway response.`,
     attempts: registrationLog,
   };
+};
+
+// Check Single Sender ID Status via Arkesel v3 API
+exports.checkArkeselSenderIdStatus = async (senderId) => {
+  const arkeselApiKey = await getArkeselApiKey();
+  const cleanHeader = (senderId || '').trim().toUpperCase().substring(0, 11);
+  if (!arkeselApiKey || arkeselApiKey === 'mock_arkesel_key' || !cleanHeader) {
+    return null;
+  }
+
+  try {
+    const res = await axios.get(
+      `https://sms.arkesel.com/api/v3/sender-ids/${encodeURIComponent(cleanHeader)}/status`,
+      {
+        headers: {
+          'api-key': arkeselApiKey,
+        },
+      }
+    );
+    console.log(`[Arkesel v3 Sender ID Status] '${cleanHeader}':`, JSON.stringify(res.data));
+    const rawStatus = String(res.data?.data?.status || res.data?.status || '').toLowerCase();
+    if (rawStatus.includes('approved') || rawStatus.includes('active') || rawStatus.includes('verified')) {
+      return 'Approved';
+    }
+    if (rawStatus.includes('rejected') || rawStatus.includes('declined') || rawStatus.includes('denied')) {
+      return 'Rejected';
+    }
+    if (rawStatus.includes('pending') || rawStatus.includes('review')) {
+      return 'Pending';
+    }
+    return null;
+  } catch (err) {
+    console.warn(`[Arkesel v3 Sender ID Status Warning] '${cleanHeader}':`, err.response?.data || err.message);
+    return null;
+  }
 };
 
 // Fetch Live Sender ID Status List from Arkesel Gateway (Multi-endpoint v2 & v1 API query)
