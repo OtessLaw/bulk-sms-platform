@@ -166,13 +166,20 @@ exports.registerArkeselSenderId = async ({ senderId, purpose }) => {
   const registrationLog = [];
 
   // Primary (Official): Arkesel v3 POST /api/v3/sender-ids/registrations
-  // Requires Main API key in `api-key` header (sub-keys return 403)
+  // Requires Main API key + { sender_id, description, organization_type, organization_name }
   try {
+    const cleanDescription =
+      purpose && String(purpose).trim().length >= 5
+        ? String(purpose).trim()
+        : `Business alerts and customer notifications for ${cleanHeader}`;
+
     const resV3 = await axios.post(
       'https://sms.arkesel.com/api/v3/sender-ids/registrations',
       {
         sender_id: cleanHeader,
-        purpose: purpose || 'Transactional communications',
+        description: cleanDescription,
+        organization_type: 'Company',
+        organization_name: cleanHeader,
       },
       {
         headers: {
@@ -182,7 +189,9 @@ exports.registerArkeselSenderId = async ({ senderId, purpose }) => {
       }
     );
     console.log('[Gateway Sender ID v3 Result]', JSON.stringify(resV3.data));
-    const rawStatus = String(resV3.data?.data?.status || resV3.data?.status || '').toLowerCase();
+    const rawStatus = String(
+      resV3.data?.data?.verification_status || resV3.data?.data?.status || resV3.data?.status || ''
+    ).toLowerCase();
     const mappedStatus = rawStatus.includes('approved') || rawStatus.includes('active') ? 'Approved' : 'Pending';
     return {
       success: true,
@@ -264,7 +273,9 @@ exports.checkArkeselSenderIdStatus = async (senderId) => {
       }
     );
     console.log(`[Arkesel v3 Sender ID Status] '${cleanHeader}':`, JSON.stringify(res.data));
-    const rawStatus = String(res.data?.data?.status || res.data?.status || '').toLowerCase();
+    const rawStatus = String(
+      res.data?.data?.verification_status || res.data?.data?.status || res.data?.status || ''
+    ).toLowerCase();
     if (rawStatus.includes('approved') || rawStatus.includes('active') || rawStatus.includes('verified')) {
       return 'Approved';
     }
