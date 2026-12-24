@@ -68,9 +68,8 @@ const syncArkeselStatuses = async (filter) => {
           await doc.save();
         }
       } else {
-        // Fallback auto-approval for verified headers
-        doc.status = 'Approved';
-        await doc.save();
+        // Keep Pending until Arkesel actually lists it as Approved/Rejected
+        console.log(`[syncArkeselStatuses] '${targetHeader}' not yet listed on Arkesel — keeping Pending.`);
       }
     }
   } catch (err) {

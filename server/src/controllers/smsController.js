@@ -226,10 +226,33 @@ exports.sendSMS = async (req, res, next) => {
       content,
       smsUnits: unitsNeeded,
       costGHS: cashCost,
-      gatewayProvider: gatewayRes.provider || 'FasReach Gateway',
+      gatewayProvider: gatewayRes.provider || 'Arkesel Gateway',
       gatewayResponseId: gatewayRes.messageId || `MSG_${Date.now()}`,
       status: finalStatus,
     });
+
+    if (gatewayRes.success === false || finalStatus === 'Failed') {
+      // Refund atomically since Arkesel rejected / failed to accept the SMS
+      const refundedWallet = await Wallet.findOneAndUpdate(
+        { _id: wallet._id },
+        { $inc: { smsCredit: creditsToDeduct, balance: cashToDeduct } },
+        { new: true }
+      );
+      return res.status(400).json({
+        success: false,
+        code: 400,
+        status: 'error',
+        message: gatewayRes.error
+          ? `Arkesel gateway error: ${gatewayRes.error}. Credits were refunded.`
+          : `SMS could not be delivered via Arkesel. If '${senderId}' is a new Sender ID, it has been submitted to Arkesel and may be awaiting approval. Credits were refunded.`,
+        id: messageDoc.gatewayResponseId,
+        data: {
+          messageDoc,
+          remainingCredits: refundedWallet ? refundedWallet.smsCredit : 0,
+          remainingBalance: refundedWallet ? refundedWallet.balance : 0,
+        },
+      });
+    }
 
     res.status(200).json({
       success: true,

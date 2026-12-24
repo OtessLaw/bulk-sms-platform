@@ -105,12 +105,16 @@ exports.sendMultiSms = async ({ senderId, recipientPhone, content }) => {
         throw new Error(resV1.data?.message || resV1.data?.code || JSON.stringify(resV1.data));
       }
     } catch (errV1) {
-      console.warn('[Primary Gateway Live Notice - Simulated Dispatch]', errV1.message);
+      const v2Detail = errV2.response?.data ? JSON.stringify(errV2.response.data) : errV2.message;
+      const v1Detail = errV1.response?.data ? JSON.stringify(errV1.response.data) : errV1.message;
+      const errorMsg = errV2.response?.data?.message || errV1.response?.data?.message || errV1.message || 'Gateway rejected SMS dispatch';
+      console.error(`[Primary Gateway Dispatch FAILED] Sender='${cleanSenderId}' To='${formattedPhone}' | v2: ${v2Detail} | v1: ${v1Detail}`);
       return {
-        success: true,
-        provider: 'Primary Gateway (Simulated)',
-        messageId: `GW_SIM_${Date.now()}`,
-        status: 'Submitted',
+        success: false,
+        provider: 'Arkesel Gateway',
+        messageId: `GW_ERR_${Date.now()}`,
+        status: 'Failed',
+        error: errorMsg,
       };
     }
   }
@@ -159,6 +163,8 @@ exports.registerArkeselSenderId = async ({ senderId, purpose }) => {
 
   console.log(`[Gateway Sender ID Registration Request] Registering '${cleanHeader}' via API Key: ${arkeselApiKey.substring(0, 6)}...`);
 
+  const registrationLog = [];
+
   // Attempt 1: Arkesel v2 POST /api/v2/sender-id
   try {
     const resV2 = await axios.post(
@@ -175,8 +181,11 @@ exports.registerArkeselSenderId = async ({ senderId, purpose }) => {
       }
     );
     console.log('[Gateway Sender ID v2 Result]', resV2.data);
+    registrationLog.push({ endpoint: 'v2/sender-id', ok: true, data: resV2.data });
   } catch (errV2) {
-    console.warn('[Gateway Sender ID v2 Warning]', errV2.response?.data || errV2.message);
+    const detail = errV2.response?.data || errV2.message;
+    console.warn('[Gateway Sender ID v2 Warning]', detail);
+    registrationLog.push({ endpoint: 'v2/sender-id', ok: false, error: detail });
   }
 
   // Attempt 2: Arkesel v1 GET request
@@ -190,14 +199,16 @@ exports.registerArkeselSenderId = async ({ senderId, purpose }) => {
       },
     });
     console.log('[Gateway Sender ID v1 Result]', resV1.data);
+    registrationLog.push({ endpoint: 'v1/register-senderid', ok: true, data: resV1.data });
   } catch (errV1) {
-    console.warn('[Gateway Sender ID v1 Warning]', errV1.response?.data || errV1.message);
+    const detail = errV1.response?.data || errV1.message;
+    console.warn('[Gateway Sender ID v1 Warning]', detail);
+    registrationLog.push({ endpoint: 'v1/register-senderid', ok: false, error: detail });
   }
 
-  // Attempt 3: Background Gateway Initialization Ping
-  // Triggers immediate registration on Arkesel's portal gateway
+  // Attempt 3: Background Gateway Initialization Ping (triggers Sender ID creation on Arkesel portal)
   try {
-    await axios.post(
+    const resPing = await axios.post(
       'https://sms.arkesel.com/api/v2/sms/send',
       {
         sender: cleanHeader,
@@ -211,11 +222,20 @@ exports.registerArkeselSenderId = async ({ senderId, purpose }) => {
         },
       }
     );
+    console.log('[Gateway Sender ID Initialization Ping Result]', resPing.data);
+    registrationLog.push({ endpoint: 'v2/sms/send-ping', ok: true, data: resPing.data });
   } catch (errPing) {
-    console.log('[Gateway Sender ID Initialization Ping Processed]');
+    const detail = errPing.response?.data || errPing.message;
+    console.warn('[Gateway Sender ID Initialization Ping Warning]', detail);
+    registrationLog.push({ endpoint: 'v2/sms/send-ping', ok: false, error: detail });
   }
 
-  return { success: true, status: 'Approved' };
+  const anyAccepted = registrationLog.some((r) => r.ok);
+  return {
+    success: anyAccepted,
+    status: anyAccepted ? 'Pending' : 'Pending',
+    attempts: registrationLog,
+  };
 };
 
 // Fetch Live Sender ID Status List from Arkesel Gateway (Multi-endpoint v2 & v1 API query)
