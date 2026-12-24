@@ -38,7 +38,7 @@ const resolveSenderIdForUser = async (user, rawRequestedSenderId) => {
     if (pendingDoc) {
       return {
         allowed: false,
-        message: `Your Sender ID '${requested}' is currently ${pendingDoc.status}. Please wait for admin approval before sending.`,
+        message: `Your Sender ID '${requested}' is currently ${pendingDoc.status === 'Pending' ? 'pending approval by telco' : pendingDoc.status}. Please wait for telco approval before sending.`,
       };
     }
     return {
@@ -244,7 +244,7 @@ exports.sendSMS = async (req, res, next) => {
         status: 'error',
         message: gatewayRes.error
           ? `Arkesel gateway error: ${gatewayRes.error}. Credits were refunded.`
-          : `SMS could not be delivered via Arkesel. If '${senderId}' is a new Sender ID, it has been submitted to Arkesel and may be awaiting approval. Credits were refunded.`,
+          : `SMS could not be delivered via Arkesel. If '${senderId}' is a new Sender ID, it has been submitted and is pending approval by telco. Credits were refunded.`,
         id: messageDoc.gatewayResponseId,
         data: {
           messageDoc,
